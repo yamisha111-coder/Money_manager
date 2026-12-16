@@ -92,15 +92,25 @@ html.home {
 
 
 .home #main { padding: 0; }
-.home .pbar { padding: 18px 0 0; }
-.home .pbar, .home .note, .mbtns { position: relative; z-index: 1; }
+.home .pbar {
+  position: sticky; top: 0; z-index: 2;
+  padding: calc(18px + env(safe-area-inset-top)) 0 0;
+}
+/* Закрываем прокручиваемый список под линией только при сворачивании. */
+.home .pbar::before {
+  content: ""; position: absolute; inset: 0 0 -32px; z-index: -1; pointer-events: none;
+  background: linear-gradient(var(--canvas) calc(100% - 9px), transparent);
+  opacity: var(--pinned, 0);
+}
+.home .pbar .pnav, .home .pbar .kinds { position: relative; z-index: 1; }
+.home .note, .mbtns { position: relative; z-index: 1; }
 .home .pnav { gap: 6px; margin: 0 0 14px; }
 .home .pnav h1 { order: -1; font-size: clamp(21px, 6.4vw, 26px); letter-spacing: -.04em; text-align: left; line-height: 1.2; }
 .home .pnav h1 span { font-weight: 400; color: var(--ink2); }
 .home .pnav .icon { width: 40px; height: 40px; color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: 50%; }
 .home .pnav .icon:disabled { opacity: .42; }
 .home .pnav .ic { width: 19px; height: 19px; }
-.home .kinds { background: var(--rail); border-radius: 14px; padding: 4px; gap: 0; }
+.home .kinds { background: color-mix(in srgb, var(--rail) 82%, transparent); border-radius: 14px; padding: 4px; gap: 0; }
 .home .kinds button { flex: 1; padding: 5px 2px; font-weight: 500; font-size: 13px; }
 .home .kinds button[aria-pressed="true"] { box-shadow: 0 1px 5px #10193412, inset 0 0 0 1px #9DAAC824; }
 @media (prefers-color-scheme: dark) {
@@ -117,6 +127,15 @@ html.home {
 }
 .dial, .halo, .halo::before, .ring {
   position: absolute; inset: 0; border-radius: 50%; pointer-events: none;
+}
+/* Продолжение верхней половины того же градиента до края экрана. */
+.dial::before {
+  content: ""; position: absolute; pointer-events: none;
+  bottom: 50%; left: 50%; transform: translateX(-50%);
+  width: 145vw; height: calc(50% + 320px + env(safe-area-inset-top));
+  background: var(--spectrum) center top / 100% 200% no-repeat;
+  filter: blur(38px) saturate(1.2); opacity: var(--haze);
+  mask: linear-gradient(to top, transparent 26%, #0006 55%, #0004 78%, transparent);
 }
 .halo::before { content: ""; background: var(--spectrum); mask: var(--band); }
 .halo { opacity: var(--bloom); filter: blur(7px); }
@@ -195,26 +214,21 @@ html.home {
 }
 /* Кольцо раскрывается в дугу над итогом. Оба слоя занимают одно место. */
 .unfold {
-  position: absolute; inset: 0; width: 100%; height: 100%;
+  position: absolute; top: 100%; width: var(--diameter); height: var(--diameter);
   overflow: visible; pointer-events: none; opacity: 0;
 }
 .unfold .shine { filter: blur(3px); opacity: .65; }
+.unfold .aura { filter: url(#lineGlow); stroke-width: 14; opacity: 0; }
 
 @media (max-width: 859px) {
   .home .app {
     --gutter: clamp(16px, 5.2vw, 28px);
-    top: env(safe-area-inset-top); max-width: none;
+    max-width: none;
     padding: 0 var(--gutter);
     overflow-anchor: none;
   }
   .home .pbar {
-    position: sticky; top: 0; z-index: 2;
     margin-inline: calc(-1 * var(--gutter)); padding-inline: var(--gutter);
-    background: var(--canvas);
-  }
-  .home .pbar::after {
-    content: ""; position: absolute; inset: 100% 0 auto; height: 12px;
-    background: linear-gradient(var(--canvas), transparent); pointer-events: none;
   }
   .home #view { display: flow-root; padding-bottom: 12px; }
   .chart-area {
@@ -226,7 +240,7 @@ html.home {
   .wallets .panel-head { margin-top: 18px; }
 }
 @media (max-height: 805px), (max-width: 350px) {
-  .home .pbar { padding-top: 10px; }
+  .home .pbar { padding-top: calc(10px + env(safe-area-inset-top)); }
   .chart-area { margin-block: 10px 12px; }
   .wallets .panel-head { margin-top: 12px; }
   .home .pnav { margin-bottom: 8px; }
@@ -235,14 +249,14 @@ html.home {
 }
 
 @media (max-height: 690px) {
-  .home .pbar { padding-top: 6px; }
+  .home .pbar { padding-top: calc(6px + env(safe-area-inset-top)); }
   .home .panel-head { margin-bottom: 0; }
 }
 @media (min-width: 860px) {
-  .home .app { max-width: 1000px; padding-inline: 44px; }
+  .home .app { max-width: 1000px; padding: 0 44px; }
   .home .app.no-fab { padding-bottom: 12px; }
   .home .pbar, .home #view { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 7%; }
-  .home .pbar { align-items: center; padding-block: clamp(24px, 7vh, 72px) 26px; border-bottom: 1px solid var(--line); }
+  .home .pbar { align-items: center; padding-block: calc(clamp(24px, 7vh, 72px) + env(safe-area-inset-top)) 26px; }
   .home .pnav { margin: 0; }
   .home .pnav h1 { font-size: 30px; }
   .home #view { align-items: start; padding-top: clamp(30px, 7vh, 76px); row-gap: 24px; }

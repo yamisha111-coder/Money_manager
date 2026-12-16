@@ -250,6 +250,9 @@ function unfoldChart(segs, total) {
   return `<svg class="unfold" viewBox="0 0 100 100" fill="none" aria-hidden="true">
     <defs>
       <path id="arc" pathLength="100"/>
+      <filter id="lineGlow" filterUnits="userSpaceOnUse" x="-45" y="-100" width="190" height="260" color-interpolation-filters="sRGB">
+        <feGaussianBlur stdDeviation="8 20"/>
+      </filter>
       <linearGradient id="idleArc" gradientUnits="userSpaceOnUse" x1="3" x2="97">
         <stop stop-color="#55DFBC"/><stop offset=".28" stop-color="#63BCFF"/>
         <stop offset=".52" stop-color="#9184FF"/><stop offset=".78" stop-color="#51D5ED"/>
@@ -257,6 +260,7 @@ function unfoldChart(segs, total) {
       </linearGradient>
       <g id="arcColors">${colors || '<use href="#arc" stroke="url(#idleArc)"/>'}</g>
     </defs>
+    <use class="aura" href="#arcColors"/>
     <use class="shine" href="#arcColors"/>
     <use href="#arcColors"/>
   </svg>`;
@@ -290,33 +294,43 @@ let chartMotion = null;
 function drawFold() {
   if (!chartMotion) return;
   const chart = chartMotion;
-  const progress = Math.min(1, Math.max(0, (scroller.scrollTop - chart.start) / chart.travel));
+  const fraction = (scroller.scrollTop - chart.start) / chart.travel;
+  const progress = reduced.matches ? Number(fraction >= .5) : Math.min(1, Math.max(0, fraction));
   if (progress === chart.progress) return;
   chart.progress = progress;
 
   const open = easeBetween(progress, .05, .68);
   const blend = easeBetween(progress, .02, .16);
-  const fly = easeBetween(progress, .74, 1);
-  const lift = Math.min(chart.size * .3, 84) * fly;
+  const pin = easeBetween(progress, .68, 1);
   const follow = progress * chart.travel / 2;
+  // Дуга движется вместе с кольцом, затем остаётся на 16 px ниже периода.
+  // Прямой участок пути в координатах viewBox проходит на высоте 34 из 100.
+  const movingTop = chart.gap - scroller.scrollTop + follow;
+  const fixedTop = 16 - .34 * chart.size;
+  chart.header.style.setProperty('--pinned', easeBetween(progress, .46, .78));
   chart.dial.style.opacity = 1 - easeBetween(progress, .05, .58);
   chart.ring.style.opacity = 1 - blend;
   chart.near.style.opacity = blend ? `calc(var(--bloom) * ${1 - blend})` : '';
   chart.dial.style.transform = `translateY(${follow}px)`;
   chart.center.style.transform = `translateY(${follow}px) scale(${1 - .22 * open})`;
-  chart.svg.style.opacity = blend * (1 - easeBetween(progress, .84, 1));
-  chart.svg.style.transform = `translateY(${follow - lift}px)`;
+  chart.svg.style.opacity = blend;
+  chart.svg.style.transform = `translateY(${movingTop * (1 - pin) + fixedTop * pin}px)`;
+  chart.aura.style.opacity = easeBetween(progress, .28, .72);
   chart.svg.setAttribute('stroke-width', 4.5 - 3 * open);
-  if (blend > 0 && fly < 1) chart.path.setAttribute('d', unfoldPath(open));
+  if (blend > 0) chart.path.setAttribute('d', unfoldPath(open));
 }
 
 function measureFold() {
   if (!chartMotion) return;
   const chart = chartMotion;
-  const header = $('#pbar').offsetHeight;
-  chart.size = chart.orb.offsetHeight;
-  chart.start = Math.max(0, chart.area.offsetTop - header - parseFloat(getComputedStyle(chart.area).marginTop));
-  chart.travel = Math.max(1, chart.size - 64);
+  const header = chart.header.offsetHeight;
+  const rect = chart.orb.getBoundingClientRect();
+  chart.size = rect.width;
+  chart.svg.style.setProperty('--diameter', `${chart.size}px`);
+  chart.svg.style.left = `${rect.left - chart.header.getBoundingClientRect().left}px`;
+  chart.gap = chart.area.offsetTop - header;
+  chart.start = Math.max(0, chart.gap - parseFloat(getComputedStyle(chart.area).marginTop));
+  chart.travel = Math.max(1, chart.size - 96);
   // Даже с одним кошельком оставляем ход ровно на сворачивание кольца.
   chart.main.style.minHeight = mobileHome.matches
     ? `${scroller.clientHeight - header + chart.start + chart.travel}px` : '';
@@ -328,18 +342,21 @@ const foldObserver = new ResizeObserver(measureFold);
 function bindFold() {
   foldObserver.disconnect();
   chartMotion = null;
-  if (S.tab !== 'home' || reduced.matches) {
+  const header = $('#pbar');
+  header.style.removeProperty('--pinned');
+  if (S.tab !== 'home') {
     $('#main').style.minHeight = '';
     return;
   }
   chartMotion = {
     main: $('#main'), area: $('.chart-area'), orb: $('.orb'), center: $('.orb .center'),
     ring: $('.ring'), near: $('.halo:not(.diffuse)'),
-    dial: $('.dial'), svg: $('.unfold'), path: $('#arc'),
+    header, dial: $('.dial'), svg: $('.unfold'), aura: $('.unfold .aura'), path: $('#arc'),
   };
+  header.append(chartMotion.svg);
   measureFold();
   foldObserver.observe(scroller);
-  foldObserver.observe($('#pbar'));
+  foldObserver.observe(header);
   foldObserver.observe(chartMotion.orb);
 }
 
