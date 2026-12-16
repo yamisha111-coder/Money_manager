@@ -102,7 +102,8 @@ html.home {
 
 /* Кольцо, ближний свет и рассеянный ореол используют одну шкалу цветов. */
 .orb {
-  --band: radial-gradient(closest-side, transparent 76%, black 76.6% 87.6%, transparent 88.2%);
+  --band: radial-gradient(closest-side,
+    transparent 76%, black 76.6% 79%, #000E 82%, #0009 86%, #0004 90%, #0001 95%, transparent 99%);
   --spectrum: conic-gradient(from -30deg, #9184FF, #769FFF 18%, #51D5ED 33%, #55DFBC 51%, #63BCFF 72%, #8472FA 91%, #9184FF);
   width: min(82vw, clamp(222px, 100svh - 472px, 36svh), 320px);
   aspect-ratio: 1; margin: 20px auto 22px; position: relative; display: grid; place-items: center;
@@ -119,13 +120,13 @@ html.home {
 }
 .halo.diffuse::before { mask: none; filter: blur(28px) saturate(1.3); }
 .ring {
-  clip-path: circle(45%);
-  background: radial-gradient(closest-side, transparent 76%, #FFFFFF70 76.8%, transparent 79.5%, #2135730D 85%, #FFFFFFA3 87.8%, transparent 88%), var(--spectrum);
+  background: radial-gradient(closest-side, transparent 76%, #FFFFFF70 76.8%, transparent 80%), var(--spectrum);
   mask: var(--band), var(--spectrum);
   mask-composite: intersect;
+  clip-path: circle(49.75%);
 }
 .ring::before {
-  content: ""; position: absolute; inset: 4%;
+  content: ""; position: absolute; inset: 0;
   background: conic-gradient(from -65deg, transparent 0deg, #FFFFFF85 22deg, transparent 48deg 159deg, #FFFFFF60 193deg, transparent 211deg 360deg);
 }
 @media (prefers-reduced-motion: no-preference) {
