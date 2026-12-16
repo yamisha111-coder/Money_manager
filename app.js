@@ -165,17 +165,18 @@ const balance = a => S.tx.reduce((s, t) => {
 }, a.start || 0);
 
 // ---------- отрисовка
-const themeColors = [...document.querySelectorAll('meta[name="theme-color"]')]
-  .map(meta => ({ meta, initial: meta.content }));
+function periodData() {
+  const list = inR(S.tx, range(S.period));
+  return { list, inc: sum(list, 'income'), exp: sum(list, 'expense') };
+}
 
 function render() {
-  const home = S.tab === 'home';
-  document.documentElement.classList.toggle('home', home);
-  for (const { meta, initial } of themeColors) meta.content = home ? meta.dataset.home : initial;
-  const withPeriod = S.tab !== 'settings';
-  $('#pbar').hidden = !withPeriod;
-  if (withPeriod) renderPbar();
-  $('#main').innerHTML = { home: renderHome, ops: renderOps, stats: renderStats, settings: renderSettings }[S.tab]();
+  document.documentElement.classList.toggle('home', S.tab === 'home');
+  const period = S.tab === 'settings' ? null : periodData();
+  const header = $('#pbar');
+  header.hidden = !period;
+  header.innerHTML = period ? renderPbar(period) : '';
+  $('#main').innerHTML = { home: renderHome, ops: renderOps, stats: renderStats, settings: renderSettings }[S.tab](period);
   const fab = S.tab === 'ops' || S.tab === 'stats';
   $('#addBtn').hidden = !fab; $('#app').classList.toggle('no-fab', !fab);
   bindFold();
@@ -183,14 +184,14 @@ function render() {
     .map(([k, i, n]) => `<button type="button" data-tab="${k}" ${S.tab === k ? 'aria-current="page"' : ''}>${ico(i, 24, 1.8)}${n}</button>`).join('');
 }
 
-function renderPbar() {
+function renderPbar({ list, exp }) {
   const p = S.period;
-  const home = S.tab === 'home';
   const year = p.anchor.slice(0, 4);
-  const title = home && p.kind === 'month' ? `${cap1(MONTHS[mIdx(p.anchor)])} <span>${year}</span>` : plabel(p);
+  const title = p.kind === 'month' ? `${cap1(MONTHS[mIdx(p.anchor)])} <span>${year}</span>` : plabel(p);
   const controls = `<div class="pnav"><button class="icon" type="button" data-act="prev" aria-label="Назад" ${canPrev(p) ? '' : 'disabled'}>${ico('chevron-left', 24)}</button><h1>${title}</h1><button class="icon" type="button" data-act="next" aria-label="Вперёд" ${canNext(p) ? '' : 'disabled'}>${ico('chevron-right', 24)}</button></div>`;
   const kinds = `<div class="kinds" role="group" aria-label="Период">${Object.entries(KINDS).map(([k, n]) => `<button type="button" data-act="kind" data-v="${k}" aria-pressed="${p.kind === k}">${n}</button>`).join('')}</div>`;
-  $('#pbar').innerHTML = home ? controls + kinds : kinds + controls;
+  if (S.tab === 'home') return controls + kinds;
+  return controls + kinds + `<div class="period-strip" aria-hidden="true">${foldLayer(segments(list), exp, true)}</div>`;
 }
 
 function segments(list) {
@@ -203,7 +204,7 @@ function segments(list) {
   if (rest) top.push({ color: '#8A938F', value: rest, name: 'Остальное', icon: 'circle-ellipsis' });
   return top;
 }
-// Светлые оттенки палитры для кольца и значков на главной.
+// Общие оттенки категорий и кошельков на всех вкладках.
 const HOME_COLORS = [
   '#37CE99', '#FF8063', '#629CFB', '#D39A67', '#86ACC5', '#F27EB4', '#AF8BFF',
   '#F5BD51', '#34C4CC', '#C6A663', '#4EBA77', '#65D5C2', '#FF994F', '#939CAF',
@@ -235,7 +236,7 @@ function ringGradient(segs, total) {
 }
 
 // Значки расходятся от своих секторов. Оставляем промежуток даже у узких долей.
-function expenseFlights(segs, total) {
+function expenseFlights(segs, total, flat) {
   if (!total) return '';
   const icons = [];
   let offset = 0, first, last;
@@ -259,17 +260,17 @@ function expenseFlights(segs, total) {
     }
     offset += sweep;
   }
-  return `<div class="flights" aria-hidden="true">${icons.join('')}</div>`;
+  return `<div class="flights${flat ? ' along-line' : ''}" aria-hidden="true">${icons.join('')}</div>`;
 }
 
-function homeAmount(value, signed = false) {
+function amountLabel(value, signed = false) {
   const text = money(value, signed);
   return `<b style="--length:${text.length}">${esc(text)}</b>`;
 }
 
 // Путь начинается внизу кольца. Нормированная длина сохраняет доли
 // категорий при раскрытии дуги, а смещение 50 ставит первый сектор наверх.
-function unfoldChart(segs, total) {
+function unfoldChart(segs, total, flat) {
   let offset = 0;
   const colors = segs.map(seg => {
     const percent = 100 * seg.value / total;
@@ -281,7 +282,7 @@ function unfoldChart(segs, total) {
   }).join('');
   return `<svg class="unfold" viewBox="0 0 100 100" fill="none" aria-hidden="true">
     <defs>
-      <path id="arc" pathLength="100"/>
+      <path id="arc" pathLength="100"${flat ? ` d="${unfoldPath(1)}"` : ''}/>
       <filter id="lineGlow" filterUnits="userSpaceOnUse" x="-45" y="-100" width="190" height="260" color-interpolation-filters="sRGB">
         <feGaussianBlur stdDeviation="8 20"/>
       </filter>
@@ -400,6 +401,10 @@ function bindFold() {
 scroller.addEventListener('scroll', drawFold, { passive: true });
 reduced.addEventListener('change', () => { if (S.tab === 'home') render(); });
 
+function foldLayer(segs, exp, flat = false) {
+  return `<div class="fold-layer">${unfoldChart(segs, exp, flat)}${expenseFlights(segs, exp, flat)}</div>`;
+}
+
 function donut(segs, exp, net) {
   const label = segs.length
     ? 'Расходы по категориям: ' + segs.map(s => `${s.name} ${share(s.value, exp)}%`).join(', ')
@@ -411,52 +416,57 @@ function donut(segs, exp, net) {
       <div class="halo diffuse"></div>
       <div class="ring"></div>
     </div>
-    <div class="fold-layer">${unfoldChart(segs, exp)}${expenseFlights(segs, exp)}</div>
+    ${foldLayer(segs, exp)}
     <div class="center ${net < 0 ? 'neg' : ''}">
       <span>Итог ${pphrase(S.period)}</span>
-      ${homeAmount(net, true)}
+      ${amountLabel(net, true)}
     </div>
   </div>`;
 }
 
-function homeWallet(a) {
+function tintedIcon({ color, icon }) {
+  return `<span class="chip" style="--tone:${homeColor(color)}">${ico(icon, 21, 1.8)}</span>`;
+}
+
+function walletRow(a, settings = false) {
   const value = balance(a);
   return `<button type="button" class="item" data-act="wallet" data-id="${esc(a.id)}">
-    <span class="chip" style="--wallet-color:${homeColor(a.color)}">${ico(a.icon, 21, 1.8)}</span>
+    ${tintedIcon(a)}
     <span class="wallet-info">
-      <span class="what"><b>${esc(a.name)}</b>${a.inTotal === false ? '<span>Не входит в остаток</span>' : ''}</span>
+      <span class="what"><b>${esc(a.name)}</b>${a.inTotal === false ? '<span>Не входит в остаток</span>' : settings ? '<span>Входит в остаток</span>' : ''}</span>
       <span class="sum ${value < 0 ? 'neg' : ''}">${esc(money(value))}</span>
     </span>
     ${ico('chevron-right', 16, 1.8)}
   </button>`;
 }
 
-function renderHome() {
-  const list = inR(S.tx, range(S.period));
-  const exp = sum(list, 'expense'), inc = sum(list, 'income');
-  const longAmounts = [exp, inc].some(value => money(value).length > 12);
+function amountCards(inc, exp, signed = false) {
+  const card = (type, label, value, icon) => `<button type="button" class="mbtn ${type === 'income' ? 'inc' : 'exp'}" data-act="add" data-type="${type}">
+    <span><i>${ico(icon, 18)}</i>${label}</span>
+    ${amountLabel(value, signed)}
+  </button>`;
+  const debit = signed ? -exp : exp;
+  const wide = [inc, debit].some(value => money(value, signed).length > 12);
+  return `<div class="mbtns${wide ? ' wide' : ''}">
+    ${card('income', 'Доход', inc, 'plus')}
+    ${card('expense', 'Расход', debit, 'minus')}
+  </div>`;
+}
+
+function renderHome({ list, inc, exp } = periodData()) {
   const stale = S.tx.length >= 15 && Date.now() - (S.meta.lastBackup || S.meta.since || Date.now()) > 30 * 864e5;
   return `<div id="view">
     ${S.updateReady ? `<div class="note"><span>Есть новая версия приложения.</span><button type="button" data-act="update">Обновить</button></div>` : ''}
     <div class="chart-area">${donut(segments(list), exp, inc - exp)}</div>
     <div class="home-details">
-      <div class="mbtns${longAmounts ? ' wide' : ''}">
-        <button type="button" class="mbtn inc" data-act="add" data-type="income">
-          <span><i>${ico('plus', 18)}</i>Доход</span>
-          ${homeAmount(inc)}
-        </button>
-        <button type="button" class="mbtn exp" data-act="add" data-type="expense">
-          <span><i>${ico('minus', 18)}</i>Расход</span>
-          ${homeAmount(exp)}
-        </button>
-      </div>
+      ${amountCards(inc, exp)}
       <section class="wallets">
         <div class="panel-head">
           <h2>Кошельки</h2>
           <button type="button" class="btn link" data-act="transfer">${ico('arrow-left-right', 16)}Перевод</button>
           <button type="button" class="icon new-wallet" data-act="wallet" data-id="" aria-label="Новый кошелёк" title="Новый кошелёк">${ico('plus', 21)}</button>
         </div>
-        ${S.meta.accounts.map(homeWallet).join('')}
+        ${S.meta.accounts.map(a => walletRow(a)).join('')}
       </section>
     </div>
     ${!S.updateReady && stale ? `<div class="note warn"><span>Записи хранятся только на этом телефоне. ${S.meta.lastBackup ? 'Последней копии больше месяца.' : 'Копию ещё не сохраняли.'}</span><button type="button" data-act="backup">Сохранить копию</button></div>` : ''}
@@ -468,15 +478,29 @@ function opRow(t) {
   if (t.type === 'transfer') return `<button type="button" class="item" data-act="edit" data-id="${esc(t.id)}"><span class="chip neutral">${ico('arrow-left-right')}</span><span class="what"><b>${esc(t.note || 'Перевод')}</b><span>${esc(acc(t.acc).name)} → ${esc(acc(t.to).name)}</span></span><span class="sum">${money(t.amount)}</span></button>`;
   if (t.type === 'adjust') return `<button type="button" class="item" data-act="edit" data-id="${esc(t.id)}"><span class="chip neutral">${ico('pencil')}</span><span class="what"><b>Изменение остатка</b><span>${esc(acc(t.acc).name)}</span></span><span class="sum">${money(t.amount * (t.sign < 0 ? -1 : 1), true)}</span></button>`;
   const c = cat(t.cat), sub = [t.note ? c.name : '', multi ? acc(t.acc).name : ''].filter(Boolean).join(', ');
-  return `<button type="button" class="item" data-act="edit" data-id="${esc(t.id)}"><span class="chip" style="background:${c.color}">${ico(c.icon)}</span><span class="what"><b>${esc(t.note || c.name)}</b>${sub ? `<span>${esc(sub)}</span>` : ''}</span><span class="sum ${t.type === 'income' ? 'pos' : ''}">${money(t.type === 'income' ? t.amount : -t.amount, true)}</span></button>`;
+  return `<button type="button" class="item" data-act="edit" data-id="${esc(t.id)}">${tintedIcon(c)}<span class="what"><b>${esc(t.note || c.name)}</b>${sub ? `<span>${esc(sub)}</span>` : ''}</span><span class="sum ${t.type === 'income' ? 'pos' : ''}">${money(t.type === 'income' ? t.amount : -t.amount, true)}</span></button>`;
 }
-function renderOps() {
-  const list = inR(S.tx, range(S.period)).sort((a, b) => b.date.localeCompare(a.date) || (b.created || 0) - (a.created || 0));
-  if (!list.length) return `<div id="view"><div class="empty"><b>Здесь пока пусто</b>Записей ${pphrase(S.period)} нет. Нажмите «Добавить», чтобы записать трату или доход.</div></div>`;
-  const days = new Map(); list.forEach(t => { if (!days.has(t.date)) days.set(t.date, []); days.get(t.date).push(t); });
-  const inc = sum(list, 'income'), exp = sum(list, 'expense');
-  return `<div id="view"><section class="panel totals"><div><span>Доходы</span><b class="pos">${money(inc, true)}</b></div><div><span>Расходы</span><b>${money(-exp)}</b></div></section>
-    ${[...days].map(([date, ops]) => { const spent = sum(ops, 'expense'); return `<section class="day"><div class="day-head"><span>${dayLabel(date)}</span><span>${spent ? money(-spent) : ''}</span></div>${ops.map(opRow).join('')}</section>`; }).join('')}</div>`;
+function renderOps({ list, inc, exp }) {
+  list.sort((a, b) => b.date.localeCompare(a.date) || (b.created || 0) - (a.created || 0));
+  if (!list.length) return `<div id="view" class="empty">
+    <div class="empty-icon">${ico('receipt', 30, 1.6)}</div>
+    <b>Записей ${pphrase(S.period)} нет</b>Нажмите «Добавить», чтобы записать трату или доход.
+  </div>`;
+  const days = new Map();
+  for (const t of list) {
+    if (!days.has(t.date)) days.set(t.date, []);
+    days.get(t.date).push(t);
+  }
+  return `<div id="view" class="page ledger">
+    <div class="overview">${amountCards(inc, exp, true)}</div>
+    <div class="timeline">${[...days].map(([date, ops]) => {
+      const spent = sum(ops, 'expense');
+      return `<section class="day">
+        <div class="day-head"><h2>${dayLabel(date)}</h2><span>${spent ? money(-spent) : ''}</span></div>
+        ${ops.map(opRow).join('')}
+      </section>`;
+    }).join('')}</div>
+  </div>`;
 }
 
 // ---------- аналитика
@@ -487,23 +511,37 @@ function bars(groups, labels, keys) {
   const h = v => (v / max) * (base - top);
   const rects = groups.map((g, i) => g.map((v, j) => {
     const x = i * cw + cw / 2 + (series > 1 ? (j ? 1 : -bw - 1) : -bw / 2), hh = v > 0 ? Math.max(2, h(v)) : 0;
-    return hh ? `<rect x="${x.toFixed(1)}" y="${(base - hh).toFixed(1)}" width="${bw.toFixed(1)}" height="${hh.toFixed(1)}" rx="${Math.min(3, bw / 2)}" style="fill:${keys[j]}"/>` : '';
+    return hh ? `<rect x="${x.toFixed(1)}" y="${(base - hh).toFixed(1)}" width="${bw.toFixed(1)}" height="${hh.toFixed(1)}" rx="${Math.min(5, bw / 2, hh / 2)}" fill="url(#series-${j})"/>` : '';
   }).join('')).join('');
-  const every = n > 16 ? Math.ceil(n / 8) : 1;
-  const text = labels.map((l, i) => (i % every === 0 || i === n - 1 ? `<text x="${(i * cw + cw / 2).toFixed(1)}" y="${H - 4}" text-anchor="middle">${l}</text>` : '')).join('');
-  return `<svg class="chart" viewBox="0 0 ${W} ${H}" aria-hidden="true">${rects}<line x1="0" x2="${W}" y1="${base}" y2="${base}" style="stroke:var(--line)"/>${text}</svg>`;
+  const gradients = keys.map((color, i) => `<linearGradient id="series-${i}" x2="0%" y2="100%">
+    <stop style="stop-color:${color}"/><stop offset="1" style="stop-color:${color}" stop-opacity=".48"/>
+  </linearGradient>`).join('');
+  const every = n > 12 || String(labels[0]).length > 3 ? Math.ceil(n / 7) : 1;
+  const text = labels.map((label, i) => {
+    if (i !== n - 1 && (i % every || n - 1 - i < every / 2)) return '';
+    const x = Math.min(W - 10, Math.max(10, (i + .5) * cw));
+    return `<text x="${x.toFixed(1)}" y="${H - 4}" text-anchor="middle">${label}</text>`;
+  }).join('');
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}" aria-hidden="true">
+    <defs>${gradients}</defs>
+    <path d="M0 ${top}H${W} M0 ${(top + base) / 2}H${W}" stroke="var(--line)" stroke-dasharray="3 5"/>
+    <path d="M0 ${base}H${W}" stroke="var(--line)"/>${rects}${text}
+  </svg>`;
 }
-function renderStats() {
-  const p = S.period, r = range(p), list = inR(S.tx, r), inc = sum(list, 'income'), exp = sum(list, 'expense'), net = inc - exp;
-  const totals = `<section class="panel totals"><div><span>Доходы</span><b class="pos">${money(inc, true)}</b></div><div><span>Расходы</span><b>${money(-exp)}</b></div><div class="net"><span>Разница</span><b class="${net > 0 ? 'pos' : net < 0 ? 'neg' : ''}">${money(net, true)}</b></div></section>`;
-  const IE = ['var(--income)', 'var(--ink)'];
+function renderStats({ list, inc, exp }) {
+  const p = S.period, r = range(p), net = inc - exp;
+  const totals = `<section class="overview">
+    <div class="result ${net < 0 ? 'neg' : ''}"><span>Итог ${pphrase(p)}</span>${amountLabel(net, true)}</div>
+    ${amountCards(inc, exp, true)}
+  </section>`;
+  const IE = ['var(--mint)', 'var(--blue)'];
   let dyn = '';
   if (p.kind === 'week' || p.kind === 'month') {
     const n = daysBetween(r[0], r[1]) + 1, vals = Array(n).fill(0);
     list.forEach(t => { if (t.type === 'expense') vals[daysBetween(r[0], t.date)] += t.amount; });
     const passed = isNow(p) ? daysBetween(r[0], today()) + 1 : n, avg = exp / passed;
     const labels = vals.map((_, i) => (p.kind === 'week' ? WD[D(addDays(r[0], i)).getDay()] : String(i + 1)));
-    dyn = exp ? `<section class="panel"><h2>Расходы по дням</h2><p class="muted">В среднем ${money(Math.round(avg / 100) * 100)} в день.</p>${bars(vals.map(v => [v]), labels, ['var(--ink2)'])}</section>` : '';
+    dyn = exp ? `<section class="panel"><h2>Расходы по дням</h2><p class="muted">В среднем ${money(Math.round(avg / 100) * 100)} в день.</p>${bars(vals.map(v => [v]), labels, ['var(--blue)'])}</section>` : '';
   } else {
     const rows = p.kind === 'year'
       ? Array.from({ length: 12 }, (_, i) => { const m = p.anchor.slice(0, 4) + '-' + pad(i + 1); return { key: m, name: cap1(MONTHS[i]), short: MONTHS_SHORT[i], l: list.filter(t => t.date.startsWith(m)) }; })
@@ -511,36 +549,67 @@ function renderStats() {
     const data = rows.map(x => ({ ...x, inc: sum(x.l, 'income'), exp: sum(x.l, 'expense') }));
     const shown = data.filter(x => x.inc || x.exp).reverse();
     dyn = `<section class="panel"><h2>${p.kind === 'year' ? 'По месяцам' : 'По годам'}</h2>${bars(data.map(x => [x.inc, x.exp]), data.map(x => x.short), IE)}
-      <div class="keys"><span><span class="dot" style="background:var(--income)"></span>доходы</span><span><span class="dot" style="background:var(--ink)"></span>расходы</span></div>
+      <div class="keys"><span><span class="dot" style="background:var(--mint)"></span>доходы</span><span><span class="dot" style="background:var(--blue)"></span>расходы</span></div>
       <div style="margin-top:8px">${shown.map(x => `<button type="button" class="item" data-act="drill" data-v="${x.key}"><span class="what"><b>${x.name}</b><span>доходы ${money(x.inc)}</span><span>расходы ${money(x.exp)}</span></span><span class="sum ${x.inc - x.exp > 0 ? 'pos' : x.inc - x.exp < 0 ? 'neg' : ''}">${money(x.inc - x.exp, true)}</span>${ico('chevron-right', 18)}</button>`).join('') || '<p class="muted">Записей нет.</p>'}</div></section>`;
   }
   const t = S.anType, total = t === 'expense' ? exp : inc, rows = byCat(list, t), pr0 = prevRange(p), prev = new Map(byCat(inR(S.tx, pr0), t));
   const pr = prev.size ? pr0 : null; // в прошлом периоде записей нет: сравнивать не с чем
   const delta = (id, v) => { if (!pr) return ''; const q = prev.get(id) || 0; if (!q) return 'раньше не было'; const d = v - q; return Math.abs(d) < v * 0.01 ? 'без изменений' : `${money(d, true)} к ${prevName(p)}`; };
   const seg = `<div class="seg" role="group" aria-label="Что показать"><button type="button" data-act="antype" data-v="expense" aria-pressed="${t === 'expense'}">Расходы</button><button type="button" data-act="antype" data-v="income" aria-pressed="${t === 'income'}">Доходы</button></div>`;
-  const cmp = pr && isNow(p) && rows.length ? `<p class="muted" style="margin:-2px 0 4px">Сравнение с тем же отрезком: ${pr[0] === pr[1] ? D(pr[0]).getDate() + ' ' + MONTHS_GEN[D(pr[0]).getMonth()] : `${D(pr[0]).getDate()} ${MONTHS_GEN[D(pr[0]).getMonth()]} – ${D(pr[1]).getDate()} ${MONTHS_GEN[D(pr[1]).getMonth()]}`}.</p>` : '';
-  const catRows = rows.length ? rows.map(([id, v]) => { const c = cat(id); return `<div class="item"><span class="chip" style="background:${c.color}">${ico(c.icon)}</span><span class="what"><b>${esc(c.name)}</b><span>${share(v, total)}%${delta(id, v) ? ', ' + delta(id, v) : ''}</span><span class="bar"><i style="width:${(v / rows[0][1] * 100).toFixed(1)}%;background:${c.color}"></i></span></span><span class="sum">${money(v)}</span></div>`; }).join('')
+  const cmp = pr && isNow(p) && rows.length ? `<p class="muted comparison">Сравнение за тот же период · ${pr[0] === pr[1] ? D(pr[0]).getDate() + ' ' + MONTHS_GEN[D(pr[0]).getMonth()] : `${D(pr[0]).getDate()} ${MONTHS_GEN[D(pr[0]).getMonth()]} – ${D(pr[1]).getDate()} ${MONTHS_GEN[D(pr[1]).getMonth()]}`}.</p>` : '';
+  const catRows = rows.length ? rows.map(([id, v]) => {
+    const c = cat(id), change = delta(id, v);
+    return `<div class="item">
+      ${tintedIcon(c)}
+      <span class="what"><b>${esc(c.name)}</b><span>${share(v, total)}%${change ? ' · ' + change : ''}</span>
+        <span class="bar"><i style="width:${total ? (v / total * 100).toFixed(2) : 0}%;background:${homeColor(c.color)}"></i></span>
+      </span>
+      <span class="sum">${money(v)}</span>
+    </div>`;
+  }).join('')
     : `<p class="muted">${t === 'expense' ? 'Расходов' : 'Доходов'} ${pphrase(p)} нет.</p>`;
-  return `<div id="view">${totals}${dyn}<section class="panel"><h2>По категориям</h2>${seg}${cmp}${catRows}</section></div>`;
+  return `<div id="view" class="page analysis">
+    <div class="insights">${totals}${dyn}</div>
+    <section class="breakdown"><h2>По категориям</h2>${seg}${cmp}${catRows}</section>
+  </div>`;
 }
 
 function renderSettings() {
   const used = new Map(); S.tx.forEach(t => used.set(t.cat, (used.get(t.cat) || 0) + 1));
-  const wallets = S.meta.accounts.map(a => `<button type="button" class="item" data-act="wallet" data-id="${esc(a.id)}"><span class="chip" style="background:${a.color}">${ico(a.icon)}</span><span class="what"><b>${esc(a.name)}</b><span>${a.inTotal === false ? 'не входит в остаток' : 'входит в остаток'}</span></span><span class="sum">${money(balance(a))}</span></button>`).join('');
-  const catList = type => S.meta.categories.filter(c => c.type === type).map(c => `<button type="button" class="item" data-act="category" data-id="${esc(c.id)}"><span class="chip" style="background:${c.color}${c.hidden ? ';opacity:.45' : ''}">${ico(c.icon)}</span><span class="what"><b>${esc(c.name)}</b><span>${c.hidden ? 'скрыта' : used.get(c.id) ? used.get(c.id) + ' зап.' : 'пока без записей'}</span></span></button>`).join('');
+  const create = (act, label, type = '') => `<button type="button" class="icon create" data-act="${act}" data-id="" data-type="${type}" aria-label="${label}" title="${label}">${ico('plus', 21)}</button>`;
+  const categoryGroup = (type, title, label) => `<section>
+    <div class="panel-head"><h2>${title}</h2>${create('category', label, type)}</div>
+    ${S.meta.categories.filter(c => c.type === type).map(c => `<button type="button" class="item" data-act="category" data-id="${esc(c.id)}">
+      ${tintedIcon(c)}
+      <span class="what"><b>${esc(c.name)}</b><span>${c.hidden ? 'Скрыта' : used.get(c.id) ? used.get(c.id) + ' зап.' : 'Пока без записей'}</span></span>
+      ${ico('chevron-right', 16, 1.8)}
+    </button>`).join('')}
+  </section>`;
   const last = S.meta.lastBackup ? new Date(S.meta.lastBackup) : null;
   const canShare = !!(navigator.canShare && self.File && navigator.canShare({ files: [new File(['{}'], 'x.json', { type: 'application/json' })] }));
-  return `<h1 class="title">Настройки</h1>
-  <section class="panel"><h2>Кошельки</h2>${wallets}<div class="stack"><button type="button" class="btn link" data-act="wallet" data-id="">Новый кошелёк</button></div></section>
-  <section class="panel"><h2>Категории расходов</h2>${catList('expense')}<div class="stack"><button type="button" class="btn link" data-act="category" data-id="" data-type="expense">Новая категория расходов</button></div></section>
-  <section class="panel"><h2>Категории доходов</h2>${catList('income')}<div class="stack"><button type="button" class="btn link" data-act="category" data-id="" data-type="income">Новая категория доходов</button></div></section>
-  <section class="panel"><h2>Валюта</h2><div class="chips plain" role="group" aria-label="Валюта">${CURRENCIES.map(c => `<button type="button" data-act="currency" data-v="${c}" aria-pressed="${S.meta.currency === c}">${c}</button>`).join('')}</div></section>
-  <section class="panel"><h2>Резервная копия</h2>
-    <p class="muted">Все записи хранятся только на этом устройстве. Сохраняйте копию время от времени: из неё всё восстанавливается на любом телефоне или компьютере.</p>
-    <p class="muted" style="margin-top:8px">${last ? `Последняя копия: ${last.getDate()} ${MONTHS_GEN[last.getMonth()]} ${last.getFullYear()}.` : 'Копию ещё не сохраняли.'} ${S.persisted ? '' : 'Браузер может очистить память при её нехватке, поэтому копия особенно важна.'}</p>
-    <div class="stack">${canShare ? `<button type="button" class="btn primary" data-act="share">Отправить копию</button><button type="button" class="btn" data-act="backup">Сохранить копию в файл</button>` : `<button type="button" class="btn primary" data-act="backup">Сохранить копию в файл</button>`}
-    <button type="button" class="btn" data-act="restore">Восстановить из копии</button><button type="button" class="btn" data-act="csv">Выгрузить в CSV для Excel</button></div></section>
-  <section class="panel"><h2>Все данные</h2><p class="muted">${S.tx.length} записей. Приложение работает без интернета.</p><div class="stack"><button type="button" class="btn danger" data-act="wipe">Стереть все данные</button></div></section>`;
+  return `<div class="preferences">
+  <h1 class="title">Настройки</h1>
+  <div class="page settings">
+    <div class="account-options">
+      <section class="wallets">
+        <div class="panel-head"><h2>Кошельки</h2>${create('wallet', 'Новый кошелёк')}</div>
+        ${S.meta.accounts.map(a => walletRow(a, true)).join('')}
+      </section>
+      <section><h2>Валюта</h2><div class="seg" role="group" aria-label="Валюта">${CURRENCIES.map(c => `<button type="button" data-act="currency" data-v="${c}" aria-pressed="${S.meta.currency === c}">${c}</button>`).join('')}</div></section>
+    </div>
+    <div class="category-options">
+      ${categoryGroup('expense', 'Категории расходов', 'Новая категория расходов')}
+      ${categoryGroup('income', 'Категории доходов', 'Новая категория доходов')}
+    </div>
+    <div class="storage">
+      <section class="panel"><h2>Резервная копия</h2>
+        <p class="muted">Записи хранятся только на этом устройстве. Сохраните копию, чтобы восстановить их на другом телефоне или компьютере.</p>
+        <p class="muted" style="margin-top:8px">${last ? `Последняя копия от ${last.getDate()} ${MONTHS_GEN[last.getMonth()]} ${last.getFullYear()}.` : 'Копию ещё не сохраняли.'} ${S.persisted ? '' : 'Браузер может очистить память при её нехватке, поэтому копия особенно важна.'}</p>
+        <div class="stack">${canShare ? `<button type="button" class="btn primary" data-act="share">Отправить копию</button><button type="button" class="btn" data-act="backup">Сохранить копию в файл</button>` : `<button type="button" class="btn primary" data-act="backup">Сохранить копию в файл</button>`}
+        <button type="button" class="btn" data-act="restore">Восстановить из копии</button><button type="button" class="btn" data-act="csv">Выгрузить в CSV для Excel</button></div></section>
+      <section class="panel"><h2>Все данные</h2><p class="muted">${S.tx.length} записей. Приложение работает без интернета.</p><div class="stack"><button type="button" class="btn danger" data-act="wipe">Стереть все данные</button></div></section>
+    </div>
+  </div></div>`;
 }
 
 // ---------- шторка
@@ -553,9 +622,9 @@ function openSheet(html, focus) {
 const closeSheet = () => { if (sheet.open) sheet.close(); };
 sheet.addEventListener('click', e => { if (e.target === sheet) closeSheet(); });
 const sheetHead = title => `<div class="sheet-top"><h2 id="sheetTitle">${title}</h2><button type="button" class="icon" data-act="close" aria-label="Закрыть">${ico('x', 22)}</button></div>`;
-const walletChips = (act, sel, label) => `<div class="field"><span>${label}</span><div class="chips" role="group" aria-label="${label}">${S.meta.accounts.map(a => `<button type="button" data-act="${act}" data-v="${esc(a.id)}" aria-pressed="${sel === a.id}" style="--sel:${a.color}">${ico(a.icon, 18)}${esc(a.name)}</button>`).join('')}</div></div>`;
-const iconPicker = (sel, color, list) => `<div class="field"><span>Значок</span><div class="icons" role="group" aria-label="Значок" style="--sel:${color}">${list.map(n => `<button type="button" data-act="ficon" data-v="${n}" aria-pressed="${sel === n}" aria-label="${n}">${ico(n, 22)}</button>`).join('')}</div></div>`;
-const colorPicker = sel => `<div class="field"><span>Цвет</span><div class="swatches" role="group" aria-label="Цвет">${PALETTE.map(p => `<button type="button" data-act="fcolor" data-v="${p}" aria-pressed="${sel === p}" aria-label="Цвет ${p}" style="background:${p}"></button>`).join('')}</div></div>`;
+const walletChips = (act, sel, label) => `<div class="field"><span>${label}</span><div class="chips" role="group" aria-label="${label}">${S.meta.accounts.map(a => `<button type="button" data-act="${act}" data-v="${esc(a.id)}" aria-pressed="${sel === a.id}" style="--sel:${homeColor(a.color)}">${ico(a.icon, 18)}${esc(a.name)}</button>`).join('')}</div></div>`;
+const iconPicker = (sel, color, list) => `<div class="field"><span>Значок</span><div class="icons" role="group" aria-label="Значок" style="--sel:${homeColor(color)}">${list.map(n => `<button type="button" data-act="ficon" data-v="${n}" aria-pressed="${sel === n}" aria-label="${n}">${ico(n, 22)}</button>`).join('')}</div></div>`;
+const colorPicker = sel => `<div class="field"><span>Цвет</span><div class="swatches" role="group" aria-label="Цвет">${PALETTE.map(p => `<button type="button" data-act="fcolor" data-v="${p}" aria-pressed="${sel === p}" aria-label="Цвет ${homeColor(p)}" style="background:${homeColor(p)}"></button>`).join('')}</div></div>`;
 const PICK_ICONS = () => Object.keys(ICONS).filter(n => !['plus', 'minus', 'x', 'list', 'chart-column', 'sliders-horizontal', 'chevron-left', 'chevron-right', 'arrow-right', 'check', 'pencil', 'eye-off', 'circle-help'].includes(n));
 
 function txSheet(id, type) {
@@ -576,7 +645,7 @@ function drawTx(first) {
   const body = F.type === 'transfer'
     ? (one ? `<p class="muted" style="margin-bottom:14px">Для перевода нужен второй кошелёк.</p><div class="stack" style="margin:0 0 14px"><button type="button" class="btn" data-act="wallet" data-id="">Создать кошелёк</button></div>`
       : walletChips('facc', F.acc, 'Откуда') + walletChips('fto', F.to, 'Куда'))
-    : `<div class="field"><span>Категория</span><div class="chips" role="group" aria-label="Категория">${cats.map(c => `<button type="button" data-act="fcat" data-v="${esc(c.id)}" aria-pressed="${F.cat === c.id}" style="--sel:${c.color}">${ico(c.icon, 18)}${esc(c.name)}</button>`).join('')}</div></div>
+    : `<div class="field"><span>Категория</span><div class="chips" role="group" aria-label="Категория">${cats.map(c => `<button type="button" data-act="fcat" data-v="${esc(c.id)}" aria-pressed="${F.cat === c.id}" style="--sel:${homeColor(c.color)}">${ico(c.icon, 18)}${esc(c.name)}</button>`).join('')}</div></div>
       ${one ? '' : walletChips('facc', F.acc, 'Кошелёк')}`;
   openSheet(`${sheetHead(title)}<form id="txForm" novalidate>
     <div class="seg" role="group" aria-label="Тип"><button type="button" data-act="ftype" data-v="expense" aria-pressed="${F.type === 'expense'}">Расход</button><button type="button" data-act="ftype" data-v="income" aria-pressed="${F.type === 'income'}">Доход</button><button type="button" data-act="ftype" data-v="transfer" aria-pressed="${F.type === 'transfer'}">Перевод</button></div>
@@ -742,7 +811,7 @@ document.addEventListener('click', async e => {
     case 'category': categorySheet(id, b.dataset.type); break;
     case 'catdelete': { const cid = S.form.id; S.meta.categories = S.meta.categories.filter(c => c.id !== cid); await saveMeta(); closeSheet(); render(); break; }
     case 'ficon': S.form.icon = v; S.form.iconTouched = true; pickInSheet('.icons button', v); break;
-    case 'fcolor': { S.form.color = v; pickInSheet('.swatches button', v); const ic = $('.icons', sheet); if (ic) ic.style.setProperty('--sel', v); break; }
+    case 'fcolor': { S.form.color = v; pickInSheet('.swatches button', v); const ic = $('.icons', sheet); if (ic) ic.style.setProperty('--sel', homeColor(v)); break; }
     case 'currency': S.meta.currency = v; await saveMeta(); render(); break;
     case 'backup': backup(); break;
     case 'share': shareBackup(); break;

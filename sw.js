@@ -1,5 +1,5 @@
 // Офлайн-кэш приложения. При выпуске новой версии меняется VERSION.
-const VERSION = 'v2.9';
+const VERSION = 'v2.10';
 const CACHE = 'finance-' + VERSION;
 const FILES = [
   './', './index.html', './app.js', './icons.js', './manifest.webmanifest',
@@ -7,7 +7,6 @@ const FILES = [
   './fonts/onest-cyrillic-400-normal.woff2', './fonts/onest-latin-400-normal.woff2', './fonts/onest-latin-ext-400-normal.woff2',
   './fonts/onest-cyrillic-500-normal.woff2', './fonts/onest-latin-500-normal.woff2', './fonts/onest-latin-ext-500-normal.woff2',
   './fonts/onest-cyrillic-600-normal.woff2', './fonts/onest-latin-600-normal.woff2', './fonts/onest-latin-ext-600-normal.woff2',
-  './fonts/unbounded-cyrillic-500-normal.woff2', './fonts/unbounded-latin-500-normal.woff2', './fonts/unbounded-latin-ext-500-normal.woff2',
 ];
 
 self.addEventListener('install', e => {
