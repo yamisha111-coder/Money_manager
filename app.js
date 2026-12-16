@@ -194,9 +194,13 @@ function renderPbar() {
 }
 
 function segments(list) {
-  const cats = byCat(list, 'expense'), top = cats.slice(0, 7).map(([id, v]) => ({ color: cat(id).color, value: v, name: cat(id).name }));
+  const cats = byCat(list, 'expense');
+  const top = cats.slice(0, 7).map(([id, value]) => {
+    const { color, name, icon } = cat(id);
+    return { color, name, icon, value };
+  });
   const rest = cats.slice(7).reduce((s, [, v]) => s + v, 0);
-  if (rest) top.push({ color: '#8A938F', value: rest, name: 'Остальное' });
+  if (rest) top.push({ color: '#8A938F', value: rest, name: 'Остальное', icon: 'circle-ellipsis' });
   return top;
 }
 // Светлые оттенки палитры для кольца и значков на главной.
@@ -228,6 +232,34 @@ function ringGradient(segs, total) {
     offset += angle;
   }
   return `conic-gradient(${stops.join(', ')})`;
+}
+
+// Значки расходятся от своих секторов. Оставляем промежуток даже у узких долей.
+function expenseFlights(segs, total) {
+  if (!total) return '';
+  const icons = [];
+  let offset = 0, first, last;
+  for (const seg of segs) {
+    const sweep = 360 * seg.value / total;
+    const count = Math.max(1, Math.round(sweep / 45));
+    for (let i = 0; i < count; i++) {
+      const angle = offset + sweep * (i + .5) / count;
+      if (icons.length && (angle - last < 24 || first + 360 - angle < 24)) continue;
+      first ??= angle;
+      last = angle;
+      // По бокам больше места для полёта, сверху и снизу находятся кнопки.
+      const rad = angle * Math.PI / 180;
+      const reach = 51 + 6 * Math.sin(rad) ** 2 + 5 * Math.sin(2 * rad) ** 2;
+      const n = icons.length;
+      // Линия идёт от 3 до 97 в viewBox и раскрывается из нижней точки.
+      const along = 3 + 94 * ((angle + 180) % 360) / 360;
+      const style = `--angle:${angle.toFixed(2)}deg;--reach:${reach.toFixed(2)}cqw;--along:${along.toFixed(2)}%;--tone:${homeColor(seg.color)};
+        --drift:${n % 2 ? -1 : 1};--cycle:${6 + (n * 2) % 5}s;--delay:-${(n * 2.7 + 1.8).toFixed(1)}s`;
+      icons.push(`<span style="${style}">${ico(seg.icon, 17, 1.9)}</span>`);
+    }
+    offset += sweep;
+  }
+  return `<div class="flights" aria-hidden="true">${icons.join('')}</div>`;
 }
 
 function homeAmount(value, signed = false) {
@@ -303,10 +335,10 @@ function drawFold() {
   const blend = easeBetween(progress, .02, .16);
   const pin = easeBetween(progress, .68, 1);
   const follow = progress * chart.travel / 2;
-  // Дуга движется вместе с кольцом, затем остаётся на 16 px ниже периода.
+  // Между линией и периодом оставляем место для значков.
   // Прямой участок пути в координатах viewBox проходит на высоте 34 из 100.
   const movingTop = chart.gap - scroller.scrollTop + follow;
-  const fixedTop = 16 - .34 * chart.size;
+  const fixedTop = (chart.flights ? 24 : 16) - .34 * chart.size;
   chart.header.style.setProperty('--pinned', easeBetween(progress, .46, .78));
   chart.dial.style.opacity = 1 - easeBetween(progress, .05, .58);
   chart.ring.style.opacity = 1 - blend;
@@ -314,7 +346,11 @@ function drawFold() {
   chart.dial.style.transform = `translateY(${follow}px)`;
   chart.center.style.transform = `translateY(${follow}px) scale(${1 - .22 * open})`;
   chart.svg.style.opacity = blend;
-  chart.svg.style.transform = `translateY(${movingTop * (1 - pin) + fixedTop * pin}px)`;
+  chart.layer.style.transform = `translateY(${movingTop * (1 - pin) + fixedTop * pin}px)`;
+  if (chart.flights) {
+    chart.flights.classList.toggle('along-line', progress >= .65);
+    chart.flights.style.opacity = 1 - easeBetween(progress, .04, .42) + easeBetween(progress, .72, 1);
+  }
   chart.aura.style.opacity = easeBetween(progress, .28, .72);
   chart.svg.setAttribute('stroke-width', 4.5 - 3 * open);
   if (blend > 0) chart.path.setAttribute('d', unfoldPath(open));
@@ -326,8 +362,8 @@ function measureFold() {
   const header = chart.header.offsetHeight;
   const rect = chart.orb.getBoundingClientRect();
   chart.size = rect.width;
-  chart.svg.style.setProperty('--diameter', `${chart.size}px`);
-  chart.svg.style.left = `${rect.left - chart.header.getBoundingClientRect().left}px`;
+  chart.layer.style.setProperty('--diameter', `${chart.size}px`);
+  chart.layer.style.left = `${rect.left - chart.header.getBoundingClientRect().left}px`;
   chart.gap = chart.area.offsetTop - header;
   chart.start = Math.max(0, chart.gap - parseFloat(getComputedStyle(chart.area).marginTop));
   chart.travel = Math.max(1, chart.size - 96);
@@ -351,9 +387,10 @@ function bindFold() {
   chartMotion = {
     main: $('#main'), area: $('.chart-area'), orb: $('.orb'), center: $('.orb .center'),
     ring: $('.ring'), near: $('.halo:not(.diffuse)'),
+    layer: $('.fold-layer'), flights: $('.flights'),
     header, dial: $('.dial'), svg: $('.unfold'), aura: $('.unfold .aura'), path: $('#arc'),
   };
-  header.append(chartMotion.svg);
+  header.append(chartMotion.layer);
   measureFold();
   foldObserver.observe(scroller);
   foldObserver.observe(header);
@@ -374,7 +411,7 @@ function donut(segs, exp, net) {
       <div class="halo diffuse"></div>
       <div class="ring"></div>
     </div>
-    ${unfoldChart(segs, exp)}
+    <div class="fold-layer">${unfoldChart(segs, exp)}${expenseFlights(segs, exp)}</div>
     <div class="center ${net < 0 ? 'neg' : ''}">
       <span>Итог ${pphrase(S.period)}</span>
       ${homeAmount(net, true)}

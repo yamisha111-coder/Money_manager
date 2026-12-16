@@ -98,7 +98,7 @@ html.home {
 }
 /* Закрываем прокручиваемый список под линией только при сворачивании. */
 .home .pbar::before {
-  content: ""; position: absolute; inset: 0 0 -32px; z-index: -1; pointer-events: none;
+  content: ""; position: absolute; inset: 0 0 -36px; z-index: -1; pointer-events: none;
   background: linear-gradient(var(--canvas) calc(100% - 9px), transparent);
   opacity: var(--pinned, 0);
 }
@@ -160,7 +160,45 @@ html.home {
   content: ""; position: absolute; inset: 0;
   background: conic-gradient(from -65deg, transparent 0deg, #FFFFFF85 22deg, transparent 48deg 159deg, #FFFFFF60 193deg, transparent 211deg 360deg);
 }
+.flights { position: absolute; inset: 0; container-type: inline-size; pointer-events: none; }
+.flights span {
+  position: absolute; left: 50%; top: 50%;
+  transform: translate(-50%, -50%) rotate(var(--angle));
+  color: color-mix(in srgb, var(--tone) 60%, var(--ink));
+}
+.flights .ic {
+  width: clamp(14px, 5.8cqw, 20px); height: auto;
+  transform: translateY(calc(-.9 * var(--reach))) rotate(calc(-1 * var(--angle)));
+  opacity: .44;
+}
+.flights.along-line span {
+  left: var(--along); top: calc(34% - 13px);
+  transform: translate(-50%, -50%);
+}
+.flights.along-line .ic { width: clamp(11px, 4.5cqw, 14px); transform: none; }
 @media (prefers-reduced-motion: no-preference) {
+  .flights .ic { animation: float-out var(--cycle) ease-in-out var(--delay) infinite; }
+  .flights.along-line .ic { animation-name: float-up; }
+  @keyframes float-up {
+    0% { transform: translateY(6px) scale(.75); opacity: 0; }
+    45% { opacity: .5; }
+    100% { transform: translateY(-5px) rotate(calc(12deg * var(--drift))); opacity: 0; }
+  }
+  @keyframes float-out {
+    0% {
+      transform: translate(0, -42cqw) rotate(calc(-1 * var(--angle) - 9deg * var(--drift))) scale(.7);
+      opacity: 0;
+    }
+    40% { opacity: .56; }
+    55% {
+      transform: translate(calc(2.5cqw * var(--drift)), calc(-.91 * var(--reach))) rotate(calc(-1 * var(--angle) + 6deg * var(--drift)));
+    }
+    72% { opacity: .38; }
+    100% {
+      transform: translate(calc(-1cqw * var(--drift)), calc(-1 * var(--reach))) rotate(calc(-1 * var(--angle) + 13deg * var(--drift))) scale(.86);
+      opacity: 0;
+    }
+  }
   .halo.diffuse { animation: breathe 7s ease-in-out infinite alternate; }
   @keyframes breathe { from { opacity: calc(var(--haze) * .82); } to { opacity: var(--haze); } }
   .ring::before { animation: glint 18s linear infinite; }
@@ -213,10 +251,11 @@ html.home {
   .home .app button:enabled:active { transform: scale(.975); }
 }
 /* Кольцо раскрывается в дугу над итогом. Оба слоя занимают одно место. */
-.unfold {
+.fold-layer {
   position: absolute; top: 100%; width: var(--diameter); height: var(--diameter);
-  overflow: visible; pointer-events: none; opacity: 0;
+  pointer-events: none;
 }
+.unfold { display: block; width: 100%; height: 100%; overflow: visible; opacity: 0; }
 .unfold .shine { filter: blur(3px); opacity: .65; }
 .unfold .aura { filter: url(#lineGlow); stroke-width: 14; opacity: 0; }
 
