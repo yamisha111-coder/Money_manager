@@ -89,7 +89,7 @@ html.home {
   --line: var(--edge); --accent: var(--action); --danger: var(--negative);
   color: var(--ink);
 }
-.home .app.no-fab { padding-bottom: 12px; }
+
 
 .home #main { padding: 0; }
 .home .pbar { padding: 18px 0 0; }
@@ -193,32 +193,42 @@ html.home {
   .home .app button { transition: transform .16s, background-color .16s; }
   .home .app button:enabled:active { transform: scale(.975); }
 }
-/* На телефоне высота диаграммы зависит от свободного места над кошельками. */
+/* Кольцо раскрывается в дугу над итогом. Оба слоя занимают одно место. */
+.unfold {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  overflow: visible; pointer-events: none; opacity: 0;
+}
+.unfold .shine { filter: blur(3px); opacity: .65; }
+
 @media (max-width: 859px) {
   .home .app {
     --gutter: clamp(16px, 5.2vw, 28px);
-    display: flex; flex-direction: column; max-width: none; padding-inline: var(--gutter);
+    top: env(safe-area-inset-top); max-width: none;
+    padding: 0 var(--gutter);
+    overflow-anchor: none;
   }
-  .home .pbar { flex: none; }
-  .home #main { flex: 1; min-height: 0; }
-  .home #view { display: flex; flex-direction: column; height: 100%; }
-  .home-details, .wallets { display: contents; }
+  .home .pbar {
+    position: sticky; top: 0; z-index: 2;
+    margin-inline: calc(-1 * var(--gutter)); padding-inline: var(--gutter);
+    background: var(--canvas);
+  }
+  .home .pbar::after {
+    content: ""; position: absolute; inset: 100% 0 auto; height: 12px;
+    background: linear-gradient(var(--canvas), transparent); pointer-events: none;
+  }
+  .home #view { display: flow-root; padding-bottom: 12px; }
   .chart-area {
-    flex: 0 1 min(82vw, 36svh, 320px); min-height: 168px;
-    display: grid; place-items: center; container-type: size;
-    margin-block: 20px 22px; margin-inline: calc(-1 * var(--gutter));
+    display: grid; place-items: center;
+    margin: 20px calc(-1 * var(--gutter)) 22px;
     overflow-x: clip;
   }
-  .orb { width: min(100cqh, 100cqw); }
-  .home .note, .mbtns, .wallets .panel-head { flex: none; }
+  .orb { width: clamp(190px, min(82vw, 36svh), 320px); }
   .wallets .panel-head { margin-top: 18px; }
-  .wallet-list { flex: 1 0 124px; overflow-x: hidden; overflow-y: auto; }
 }
 @media (max-height: 805px), (max-width: 350px) {
   .home .pbar { padding-top: 10px; }
   .chart-area { margin-block: 10px 12px; }
   .wallets .panel-head { margin-top: 12px; }
-  .wallet-list { flex-basis: 110px; }
   .home .pnav { margin-bottom: 8px; }
   .mbtn { padding: 11px 12px; gap: 6px; }
   .wallets .item { min-height: 54px; padding-block: 7px; }
@@ -228,15 +238,9 @@ html.home {
   .home .pbar { padding-top: 6px; }
   .home .panel-head { margin-bottom: 0; }
 }
-@media (max-height: 640px) {
-  .wallet-list { flex-basis: 56px; }
-}
-@media (max-height: 550px) and (max-width: 859px) {
-  .home #view { height: auto; }
-  .wallet-list { flex: none; }
-}
 @media (min-width: 860px) {
   .home .app { max-width: 1000px; padding-inline: 44px; }
+  .home .app.no-fab { padding-bottom: 12px; }
   .home .pbar, .home #view { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 7%; }
   .home .pbar { align-items: center; padding-block: clamp(24px, 7vh, 72px) 26px; border-bottom: 1px solid var(--line); }
   .home .pnav { margin: 0; }

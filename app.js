@@ -178,6 +178,7 @@ function render() {
   $('#main').innerHTML = { home: renderHome, ops: renderOps, stats: renderStats, settings: renderSettings }[S.tab]();
   const fab = S.tab === 'ops' || S.tab === 'stats';
   $('#addBtn').hidden = !fab; $('#app').classList.toggle('no-fab', !fab);
+  bindFold();
   $('#tabs').innerHTML = [['home', 'house', 'Главная'], ['ops', 'list', 'Операции'], ['stats', 'chart-column', 'Аналитика'], ['settings', 'sliders-horizontal', 'Настройки']]
     .map(([k, i, n]) => `<button type="button" data-tab="${k}" ${S.tab === k ? 'aria-current="page"' : ''}>${ico(i, 24, 1.8)}${n}</button>`).join('');
 }
@@ -234,6 +235,117 @@ function homeAmount(value, signed = false) {
   return `<b style="--length:${text.length}">${esc(text)}</b>`;
 }
 
+// Путь начинается внизу кольца. Нормированная длина сохраняет доли
+// категорий при раскрытии дуги, а смещение 50 ставит первый сектор наверх.
+function unfoldChart(segs, total) {
+  let offset = 0;
+  const colors = segs.map(seg => {
+    const percent = 100 * seg.value / total;
+    const gap = segs.length > 1 ? Math.min(.32, percent / 5) : 0;
+    const length = percent - 2 * gap;
+    const shift = 50 - offset - gap;
+    offset += percent;
+    return `<use href="#arc" stroke="${homeColor(seg.color)}" stroke-dasharray="${length} ${100 - length}" stroke-dashoffset="${shift}"/>`;
+  }).join('');
+  return `<svg class="unfold" viewBox="0 0 100 100" fill="none" aria-hidden="true">
+    <defs>
+      <path id="arc" pathLength="100"/>
+      <linearGradient id="idleArc" gradientUnits="userSpaceOnUse" x1="3" x2="97">
+        <stop stop-color="#55DFBC"/><stop offset=".28" stop-color="#63BCFF"/>
+        <stop offset=".52" stop-color="#9184FF"/><stop offset=".78" stop-color="#51D5ED"/>
+        <stop offset="1" stop-color="#55DFBC"/>
+      </linearGradient>
+      <g id="arcColors">${colors || '<use href="#arc" stroke="url(#idleArc)"/>'}</g>
+    </defs>
+    <use class="shine" href="#arcColors"/>
+    <use href="#arcColors"/>
+  </svg>`;
+}
+
+function easeBetween(value, start, end) {
+  const t = Math.max(0, Math.min(1, (value - start) / (end - start)));
+  return t * t * (3 - 2 * t);
+}
+
+// Верх дуги остаётся над суммой. После полукруга радиусы растут,
+// чтобы концы расходились до ширины линии и не сходились обратно.
+function unfoldPath(open) {
+  if (open < .001) return 'M50 90 A40 40 0 1 1 50.01 90';
+  const height = 40 - 24 * open;
+  const top = 50 - height;
+  if (open >= .999) return 'M3 34 H97';
+  const angle = Math.PI * (1 - open);
+  const width = 40 + 7 * open;
+  const scale = Math.sin(Math.min(angle, Math.PI / 2));
+  const x = width * Math.sin(angle) / scale;
+  const y = top + height * (1 - Math.cos(angle)) / scale;
+  return `M${50 - x} ${y} A${width / scale} ${height / scale} 0 ${open < .5 ? 1 : 0} 1 ${50 + x} ${y}`;
+}
+
+const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+const scroller = $('#app');
+const mobileHome = matchMedia('(max-width: 859px)');
+let chartMotion = null;
+
+function drawFold() {
+  if (!chartMotion) return;
+  const chart = chartMotion;
+  const progress = Math.min(1, Math.max(0, (scroller.scrollTop - chart.start) / chart.travel));
+  if (progress === chart.progress) return;
+  chart.progress = progress;
+
+  const open = easeBetween(progress, .05, .68);
+  const blend = easeBetween(progress, .02, .16);
+  const fly = easeBetween(progress, .74, 1);
+  const lift = Math.min(chart.size * .3, 84) * fly;
+  const follow = progress * chart.travel / 2;
+  chart.dial.style.opacity = 1 - easeBetween(progress, .05, .58);
+  chart.ring.style.opacity = 1 - blend;
+  chart.near.style.opacity = blend ? `calc(var(--bloom) * ${1 - blend})` : '';
+  chart.dial.style.transform = `translateY(${follow}px)`;
+  chart.center.style.transform = `translateY(${follow}px) scale(${1 - .22 * open})`;
+  chart.svg.style.opacity = blend * (1 - easeBetween(progress, .84, 1));
+  chart.svg.style.transform = `translateY(${follow - lift}px)`;
+  chart.svg.setAttribute('stroke-width', 4.5 - 3 * open);
+  if (blend > 0 && fly < 1) chart.path.setAttribute('d', unfoldPath(open));
+}
+
+function measureFold() {
+  if (!chartMotion) return;
+  const chart = chartMotion;
+  const header = $('#pbar').offsetHeight;
+  chart.size = chart.orb.offsetHeight;
+  chart.start = Math.max(0, chart.area.offsetTop - header - parseFloat(getComputedStyle(chart.area).marginTop));
+  chart.travel = Math.max(1, chart.size - 64);
+  // Даже с одним кошельком оставляем ход ровно на сворачивание кольца.
+  chart.main.style.minHeight = mobileHome.matches
+    ? `${scroller.clientHeight - header + chart.start + chart.travel}px` : '';
+  chart.progress = null;
+  drawFold();
+}
+
+const foldObserver = new ResizeObserver(measureFold);
+function bindFold() {
+  foldObserver.disconnect();
+  chartMotion = null;
+  if (S.tab !== 'home' || reduced.matches) {
+    $('#main').style.minHeight = '';
+    return;
+  }
+  chartMotion = {
+    main: $('#main'), area: $('.chart-area'), orb: $('.orb'), center: $('.orb .center'),
+    ring: $('.ring'), near: $('.halo:not(.diffuse)'),
+    dial: $('.dial'), svg: $('.unfold'), path: $('#arc'),
+  };
+  measureFold();
+  foldObserver.observe(scroller);
+  foldObserver.observe($('#pbar'));
+  foldObserver.observe(chartMotion.orb);
+}
+
+scroller.addEventListener('scroll', drawFold, { passive: true });
+reduced.addEventListener('change', () => { if (S.tab === 'home') render(); });
+
 function donut(segs, exp, net) {
   const label = segs.length
     ? 'Расходы по категориям: ' + segs.map(s => `${s.name} ${share(s.value, exp)}%`).join(', ')
@@ -245,6 +357,7 @@ function donut(segs, exp, net) {
       <div class="halo diffuse"></div>
       <div class="ring"></div>
     </div>
+    ${unfoldChart(segs, exp)}
     <div class="center ${net < 0 ? 'neg' : ''}">
       <span>Итог ${pphrase(S.period)}</span>
       ${homeAmount(net, true)}
@@ -289,7 +402,7 @@ function renderHome() {
           <button type="button" class="btn link" data-act="transfer">${ico('arrow-left-right', 16)}Перевод</button>
           <button type="button" class="icon new-wallet" data-act="wallet" data-id="" aria-label="Новый кошелёк" title="Новый кошелёк">${ico('plus', 21)}</button>
         </div>
-        <div class="wallet-list">${S.meta.accounts.map(homeWallet).join('')}</div>
+        ${S.meta.accounts.map(homeWallet).join('')}
       </section>
     </div>
     ${!S.updateReady && stale ? `<div class="note warn"><span>Записи хранятся только на этом телефоне. ${S.meta.lastBackup ? 'Последней копии больше месяца.' : 'Копию ещё не сохраняли.'}</span><button type="button" data-act="backup">Сохранить копию</button></div>` : ''}
@@ -526,7 +639,6 @@ function toast(text, actText, fn) {
 }
 
 // ---------- смена периода: стрелки и свайп
-const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 function go(k) {
   if (k > 0 ? !canNext(S.period) : !canPrev(S.period)) return;
   S.period = shiftP(S.period, k); render();
