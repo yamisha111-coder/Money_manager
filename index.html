@@ -278,7 +278,7 @@ button { cursor: pointer; }
   html:not(.home) .pbar { padding-bottom: 6px; }
   .period-strip { margin-top: 6px; }
   .page { align-items: start; }
-  .ledger .overview { position: sticky; top: calc(clamp(24px, 7vh, 72px) + env(safe-area-inset-top) + 110px); }
+  .ledger-totals { position: sticky; top: calc(clamp(24px, 7vh, 72px) + env(safe-area-inset-top) + 110px); }
   .settings .category-options { grid-area: 1 / 2 / 3 / 3; }
   .settings { grid-template-rows: auto 1fr; }
   .settings .storage { grid-area: 2 / 1; }
@@ -326,15 +326,21 @@ button { cursor: pointer; }
 .item .sum { font-weight: 600; white-space: nowrap; text-align: right; letter-spacing: -.025em; }
 .item > .ic { color: var(--ink2); opacity: .65; }
 .timeline .item, .analysis .item { flex-wrap: wrap; row-gap: 4px; }
-.page .item > .what { flex-basis: 95px; }
-.page .item > .sum { margin-left: auto; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+:is(.page, .timeline) .item > .what { flex-basis: 95px; }
+:is(.page, .timeline) .item > .sum { margin-left: auto; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 .page .wallets .sum { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 .pos { color: var(--positive) !important; }
 .neg { color: var(--negative) !important; }
 
+.ledger-totals { display: flex; flex-wrap: wrap; gap: 10px 20px; margin: 0; }
+.ledger-totals div { flex: 1 1 auto; max-width: 100%; }
+.ledger-totals dt, .category-summary span { color: var(--ink2); font-size: 14px; }
+.ledger-totals dd, .category-summary b {
+  margin: 2px 0 0; font-size: clamp(18px, 5vw, 22px); font-weight: 600; letter-spacing: -.035em; overflow-wrap: anywhere;
+}
 .day + .day { margin-top: 22px; }
 .day-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 10px; margin-bottom: 4px; }
-.day-head h2 { font-size: 18px; }
+.day-head h2 { margin: 0; font-size: 18px; font-weight: 600; letter-spacing: -.035em; }
 .day-head span { font-size: 14px; color: var(--ink2); margin-left: auto; }
 .analysis .panel { margin-top: 20px; }
 .result { text-align: center; container-type: inline-size; margin-bottom: 20px; }
@@ -342,6 +348,7 @@ button { cursor: pointer; }
 .result b { display: block; font-size: min(10cqw, 40px, calc(164cqw / var(--length))); line-height: 1.15; letter-spacing: -.05em; margin-top: 3px; font-weight: 600; }
 .breakdown .seg, .settings .seg { margin: 12px 0 8px; }
 .breakdown .item { position: relative; padding: 13px 0 21px; }
+.breakdown .sum .ic { display: inline-block; margin-left: 5px; vertical-align: -2px; color: var(--ink2); opacity: .7; }
 .breakdown .what span { white-space: normal; overflow-wrap: anywhere; }
 .breakdown .comparison { font-size: 13px; margin-bottom: 4px; }
 .bar { position: absolute; left: 52px; right: 0; bottom: 10px; height: 5px; border-radius: 3px; background: var(--track); overflow: hidden; }
@@ -375,7 +382,7 @@ button { cursor: pointer; }
 }
 @media (max-width: 360px) {
   .page .item { gap: 4px 9px; font-size: 15px; }
-  .page .item > .what { flex-basis: 80px; }
+  :is(.page, .timeline) .item > .what { flex-basis: 80px; }
   .bar { left: 49px; }
   .page h2 { font-size: 18px; }
   .wallets .panel-head { gap: 2px; }
@@ -408,6 +415,14 @@ dialog.sheet::backdrop { background: #070C1B75; }
 .sheet-in { padding: 16px 20px calc(20px + env(safe-area-inset-bottom)); }
 .sheet-top { display: flex; align-items: center; justify-content: space-between; margin: 0 0 16px; gap: 8px; }
 .sheet-top h2 { margin: 0; font-size: 20px; letter-spacing: -.035em; font-weight: 600; }
+.category-ops .sheet-top { margin-bottom: 4px; }
+.category-ops .sheet-top h2 { overflow-wrap: anywhere; }
+.category-summary {
+  display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px;
+  border-bottom: 1px solid var(--line); padding-bottom: 14px;
+}
+.category-ops .timeline { max-height: 62vh; max-height: 62dvh; overflow-y: auto; overscroll-behavior: contain; padding-top: 16px; }
+.category-ops .what b { white-space: normal; overflow-wrap: anywhere; }
 .amount { display: flex; align-items: baseline; gap: 8px; border-bottom: 2px solid var(--line); padding: 4px 0 6px; margin: 4px 0 16px; }
 .amount:focus-within { border-color: var(--accent); }
 .amount input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; font: 600 36px/1.2 "Onest", sans-serif; letter-spacing: -0.03em; padding: 0; }

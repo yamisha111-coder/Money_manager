@@ -480,26 +480,33 @@ function opRow(t) {
   const c = cat(t.cat), sub = [t.note ? c.name : '', multi ? acc(t.acc).name : ''].filter(Boolean).join(', ');
   return `<button type="button" class="item" data-act="edit" data-id="${esc(t.id)}">${tintedIcon(c)}<span class="what"><b>${esc(t.note || c.name)}</b>${sub ? `<span>${esc(sub)}</span>` : ''}</span><span class="sum ${t.type === 'income' ? 'pos' : ''}">${money(t.type === 'income' ? t.amount : -t.amount, true)}</span></button>`;
 }
-function renderOps({ list, inc, exp }) {
+function timeline(list, type = 'expense') {
   list.sort((a, b) => b.date.localeCompare(a.date) || (b.created || 0) - (a.created || 0));
-  if (!list.length) return `<div id="view" class="empty">
-    <div class="empty-icon">${ico('receipt', 30, 1.6)}</div>
-    <b>Записей ${pphrase(S.period)} нет</b>Нажмите «Добавить», чтобы записать трату или доход.
-  </div>`;
   const days = new Map();
   for (const t of list) {
     if (!days.has(t.date)) days.set(t.date, []);
     days.get(t.date).push(t);
   }
+  return `<div class="timeline">${[...days].map(([date, ops]) => {
+    const total = sum(ops, type);
+    return `<section class="day">
+      <div class="day-head"><h2>${dayLabel(date)}</h2><span>${total ? money(type === 'income' ? total : -total, true) : ''}</span></div>
+      ${ops.map(opRow).join('')}
+    </section>`;
+  }).join('')}</div>`;
+}
+
+function renderOps({ list, inc, exp }) {
+  if (!list.length) return `<div id="view" class="empty">
+    <div class="empty-icon">${ico('receipt', 30, 1.6)}</div>
+    <b>Записей ${pphrase(S.period)} нет</b>Нажмите «Добавить», чтобы записать трату или доход.
+  </div>`;
   return `<div id="view" class="page ledger">
-    <div class="overview">${amountCards(inc, exp, true)}</div>
-    <div class="timeline">${[...days].map(([date, ops]) => {
-      const spent = sum(ops, 'expense');
-      return `<section class="day">
-        <div class="day-head"><h2>${dayLabel(date)}</h2><span>${spent ? money(-spent) : ''}</span></div>
-        ${ops.map(opRow).join('')}
-      </section>`;
-    }).join('')}</div>
+    <dl class="ledger-totals">
+      <div><dt>Доходы</dt><dd class="pos">${money(inc, true)}</dd></div>
+      <div><dt>Расходы</dt><dd>${money(-exp)}</dd></div>
+    </dl>
+    ${timeline(list)}
   </div>`;
 }
 
@@ -559,13 +566,13 @@ function renderStats({ list, inc, exp }) {
   const cmp = pr && isNow(p) && rows.length ? `<p class="muted comparison">Сравнение за тот же период · ${pr[0] === pr[1] ? D(pr[0]).getDate() + ' ' + MONTHS_GEN[D(pr[0]).getMonth()] : `${D(pr[0]).getDate()} ${MONTHS_GEN[D(pr[0]).getMonth()]} – ${D(pr[1]).getDate()} ${MONTHS_GEN[D(pr[1]).getMonth()]}`}.</p>` : '';
   const catRows = rows.length ? rows.map(([id, v]) => {
     const c = cat(id), change = delta(id, v);
-    return `<div class="item">
+    return `<button type="button" class="item" data-act="category-ops" data-id="${esc(id)}" aria-haspopup="dialog">
       ${tintedIcon(c)}
       <span class="what"><b>${esc(c.name)}</b><span>${share(v, total)}%${change ? ' · ' + change : ''}</span>
         <span class="bar"><i style="width:${total ? (v / total * 100).toFixed(2) : 0}%;background:${homeColor(c.color)}"></i></span>
       </span>
-      <span class="sum">${money(v)}</span>
-    </div>`;
+      <span class="sum">${money(v)}${ico('chevron-right', 16, 1.8)}</span>
+    </button>`;
   }).join('')
     : `<p class="muted">${t === 'expense' ? 'Расходов' : 'Доходов'} ${pphrase(p)} нет.</p>`;
   return `<div id="view" class="page analysis">
@@ -626,6 +633,22 @@ const walletChips = (act, sel, label) => `<div class="field"><span>${label}</spa
 const iconPicker = (sel, color, list) => `<div class="field"><span>Значок</span><div class="icons" role="group" aria-label="Значок" style="--sel:${homeColor(color)}">${list.map(n => `<button type="button" data-act="ficon" data-v="${n}" aria-pressed="${sel === n}" aria-label="${n}">${ico(n, 22)}</button>`).join('')}</div></div>`;
 const colorPicker = sel => `<div class="field"><span>Цвет</span><div class="swatches" role="group" aria-label="Цвет">${PALETTE.map(p => `<button type="button" data-act="fcolor" data-v="${p}" aria-pressed="${sel === p}" aria-label="Цвет ${homeColor(p)}" style="background:${homeColor(p)}"></button>`).join('')}</div></div>`;
 const PICK_ICONS = () => Object.keys(ICONS).filter(n => !['plus', 'minus', 'x', 'list', 'chart-column', 'sliders-horizontal', 'chevron-left', 'chevron-right', 'arrow-right', 'check', 'pencil', 'eye-off', 'circle-help'].includes(n));
+
+function categoryOps(id) {
+  const type = S.anType;
+  const list = inR(S.tx, range(S.period)).filter(t => t.type === type && String(t.cat ?? '') === id);
+  if (!list.length) return;
+  const c = cat(list[0].cat);
+  const total = sum(list, type);
+  openSheet(`<div class="category-ops">
+    ${sheetHead(esc(c.name))}
+    <div class="category-summary">
+      <span>${plabel(S.period)}</span>
+      <b class="${type === 'income' ? 'pos' : ''}">${money(type === 'income' ? total : -total, true)}</b>
+    </div>
+    ${timeline(list, type)}
+  </div>`);
+}
 
 function txSheet(id, type) {
   const t = id ? S.tx.find(x => x.id === id) : null;
@@ -806,6 +829,7 @@ document.addEventListener('click', async e => {
     case 'fto': readTx(); S.form.to = v; if (S.form.acc === v) S.form.acc = (S.meta.accounts.find(a => a.id !== v) || {}).id; drawTx(); break;
     case 'fdelete': deleteTx(S.form.id); break;
     case 'antype': S.anType = v; render(); break;
+    case 'category-ops': categoryOps(id); break;
     case 'wallet': walletSheet(id); break;
     case 'walletdelete': { const wid = S.form.id; S.meta.accounts = S.meta.accounts.filter(a => a.id !== wid); await saveMeta(); closeSheet(); render(); break; }
     case 'category': categorySheet(id, b.dataset.type); break;
