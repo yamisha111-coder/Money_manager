@@ -271,7 +271,7 @@ function renderHome() {
   const stale = S.tx.length >= 15 && Date.now() - (S.meta.lastBackup || S.meta.since || Date.now()) > 30 * 864e5;
   return `<div id="view">
     ${S.updateReady ? `<div class="note"><span>Есть новая версия приложения.</span><button type="button" data-act="update">Обновить</button></div>` : ''}
-    ${donut(segments(list), exp, inc - exp)}
+    <div class="chart-area">${donut(segments(list), exp, inc - exp)}</div>
     <div class="home-details">
       <div class="mbtns${longAmounts ? ' wide' : ''}">
         <button type="button" class="mbtn inc" data-act="add" data-type="income">
@@ -289,7 +289,7 @@ function renderHome() {
           <button type="button" class="btn link" data-act="transfer">${ico('arrow-left-right', 16)}Перевод</button>
           <button type="button" class="icon new-wallet" data-act="wallet" data-id="" aria-label="Новый кошелёк" title="Новый кошелёк">${ico('plus', 21)}</button>
         </div>
-        ${S.meta.accounts.map(homeWallet).join('')}
+        <div class="wallet-list">${S.meta.accounts.map(homeWallet).join('')}</div>
       </section>
     </div>
     ${!S.updateReady && stale ? `<div class="note warn"><span>Записи хранятся только на этом телефоне. ${S.meta.lastBackup ? 'Последней копии больше месяца.' : 'Копию ещё не сохраняли.'}</span><button type="button" data-act="backup">Сохранить копию</button></div>` : ''}
@@ -530,10 +530,11 @@ const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 function go(k) {
   if (k > 0 ? !canNext(S.period) : !canPrev(S.period)) return;
   S.period = shiftP(S.period, k); render();
-  const v = $('#view'); if (v && !reduced.matches && v.animate) v.animate([{ transform: `translateX(${k * 36}px)`, opacity: 0.35 }, { transform: 'none', opacity: 1 }], { duration: 220, easing: 'ease-out' });
+  const v = $('#view'); if (v && !reduced.matches && v.animate) v.animate([{ opacity: 0.35 }, { opacity: 1 }], { duration: 220, easing: 'ease-out' });
 }
 let sw = null;
 document.addEventListener('touchstart', e => {
+  sw = null;
   if (sheet.open || S.tab === 'settings' || S.period.kind === 'all' || e.touches.length > 1 || e.target.closest('nav.tabs, .kinds')) return;
   const t = e.touches[0]; sw = { x: t.clientX, y: t.clientY, dx: 0, lock: null };
 }, { passive: true });
@@ -541,27 +542,25 @@ document.addEventListener('touchmove', e => {
   if (!sw) return;
   const t = e.touches[0], dy = t.clientY - sw.y; sw.dx = t.clientX - sw.x;
   if (sw.lock === null && (Math.abs(sw.dx) > 10 || Math.abs(dy) > 10)) sw.lock = Math.abs(sw.dx) > Math.abs(dy) * 1.3 ? 'x' : 'y';
-  if (sw.lock === 'x') { const ok = sw.dx > 0 ? canPrev(S.period) : canNext(S.period), v = $('#view'); if (v) v.style.transform = `translateX(${sw.dx * (ok ? 0.45 : 0.12)}px)`; }
 }, { passive: true });
 document.addEventListener('touchend', () => {
   if (!sw) return;
   const { dx, lock } = sw; sw = null;
-  const v = $('#view'); if (!v) return;
-  if (lock === 'x' && Math.abs(dx) > 60 && (dx < 0 ? canNext(S.period) : canPrev(S.period))) { v.style.transform = ''; go(dx < 0 ? 1 : -1); return; }
-  v.style.transition = 'transform .2s ease-out'; v.style.transform = ''; setTimeout(() => { v.style.transition = ''; }, 220);
+  if (lock === 'x' && Math.abs(dx) > 60) go(dx < 0 ? 1 : -1);
 });
+document.addEventListener('touchcancel', () => { sw = null; });
 
 // ---------- события
 document.addEventListener('click', async e => {
   const tab = e.target.closest('[data-tab]');
-  if (tab) { S.tab = tab.dataset.tab; render(); scrollTo(0, 0); return; }
+  if (tab) { S.tab = tab.dataset.tab; render(); $('#app').scrollTop = 0; return; }
   const b = e.target.closest('[data-act]'); if (!b) return;
   const v = b.dataset.v, id = b.dataset.id;
   switch (b.dataset.act) {
     case 'prev': go(-1); break;
     case 'next': go(1); break;
     case 'kind': { const old = S.period; S.period = { kind: v, anchor: isNow(old) || old.kind === 'all' ? today() : range(old)[0] }; render(); break; }
-    case 'drill': S.period = v.length === 4 ? { kind: 'year', anchor: v + '-01-01' } : { kind: 'month', anchor: v + '-01' }; render(); scrollTo(0, 0); break;
+    case 'drill': S.period = v.length === 4 ? { kind: 'year', anchor: v + '-01-01' } : { kind: 'month', anchor: v + '-01' }; render(); $('#app').scrollTop = 0; break;
     case 'add': txSheet(null, b.dataset.type || 'expense'); break;
     case 'transfer': txSheet(null, 'transfer'); break;
     case 'edit': txSheet(id); break;
