@@ -166,7 +166,13 @@ const balance = a => S.tx.reduce((s, t) => {
 const totalBalance = () => S.meta.accounts.filter(a => a.inTotal !== false).reduce((s, a) => s + balance(a), 0);
 
 // ---------- отрисовка
+const themeColors = [...document.querySelectorAll('meta[name="theme-color"]')]
+  .map(meta => ({ meta, initial: meta.content }));
+
 function render() {
+  const home = S.tab === 'home';
+  document.documentElement.classList.toggle('home', home);
+  for (const { meta, initial } of themeColors) meta.content = home ? meta.dataset.home : initial;
   const withPeriod = S.tab !== 'settings';
   $('#pbar').hidden = !withPeriod;
   if (withPeriod) renderPbar();
@@ -179,8 +185,12 @@ function render() {
 
 function renderPbar() {
   const p = S.period;
-  $('#pbar').innerHTML = `<div class="kinds" role="group" aria-label="Период">${Object.entries(KINDS).map(([k, n]) => `<button type="button" data-act="kind" data-v="${k}" aria-pressed="${p.kind === k}">${n}</button>`).join('')}</div>
-    <div class="pnav"><button class="icon" type="button" data-act="prev" aria-label="Назад" ${canPrev(p) ? '' : 'disabled'}>${ico('chevron-left', 24)}</button><h1>${plabel(p)}</h1><button class="icon" type="button" data-act="next" aria-label="Вперёд" ${canNext(p) ? '' : 'disabled'}>${ico('chevron-right', 24)}</button></div>`;
+  const home = S.tab === 'home';
+  const year = p.anchor.slice(0, 4);
+  const title = home && p.kind === 'month' ? `${cap1(MONTHS[mIdx(p.anchor)])} <span>${year}</span>` : plabel(p);
+  const controls = `<div class="pnav"><button class="icon" type="button" data-act="prev" aria-label="Назад" ${canPrev(p) ? '' : 'disabled'}>${ico('chevron-left', 24)}</button><h1>${title}</h1><button class="icon" type="button" data-act="next" aria-label="Вперёд" ${canNext(p) ? '' : 'disabled'}>${ico('chevron-right', 24)}</button></div>`;
+  const kinds = `<div class="kinds" role="group" aria-label="Период">${Object.entries(KINDS).map(([k, n]) => `<button type="button" data-act="kind" data-v="${k}" aria-pressed="${p.kind === k}">${n}</button>`).join('')}</div>`;
+  $('#pbar').innerHTML = home ? controls + kinds : kinds + controls;
 }
 
 function segments(list) {
@@ -189,35 +199,100 @@ function segments(list) {
   if (rest) top.push({ color: '#8A938F', value: rest, name: 'Остальное' });
   return top;
 }
-function donut(segs) {
-  const R = 84, C = 2 * Math.PI * R, total = segs.reduce((s, x) => s + x.value, 0), gap = segs.length > 1 ? 3.2 : 0;
-  let off = 0;
-  const arcs = total ? segs.map(s => {
-    const len = s.value / total * C, d = Math.max(len - gap, 1);
-    const el = `<circle r="${R}" cx="100" cy="100" fill="none" stroke="${s.color}" stroke-width="14" stroke-dasharray="${d.toFixed(2)} ${(C - d).toFixed(2)}" stroke-dashoffset="${(-off).toFixed(2)}"/>`;
-    off += len; return el;
-  }).join('') : '';
-  return `<svg viewBox="0 0 200 200" aria-hidden="true"><circle r="${R}" cx="100" cy="100" fill="none" style="stroke:var(--track)" stroke-width="14"/><g transform="rotate(-90 100 100)">${arcs}</g><circle r="70" cx="100" cy="100" style="fill:var(--paper)" opacity=".9"/></svg>`;
+// Светлые оттенки палитры для кольца и значков на главной.
+const HOME_COLORS = [
+  '#37CE99', '#FF8063', '#629CFB', '#D39A67', '#86ACC5', '#F27EB4', '#AF8BFF',
+  '#F5BD51', '#34C4CC', '#C6A663', '#4EBA77', '#65D5C2', '#FF994F', '#939CAF',
+];
+function homeColor(color) {
+  return HOME_COLORS[PALETTE.indexOf(color)] || (/^#[\da-f]{6}$/i.test(color) ? color : '#939CAF');
+}
+
+function ringGradient(segs, total) {
+  if (!total) return '';
+  if (segs.length === 1) {
+    const color = homeColor(segs[0].color);
+    return `conic-gradient(${color}, color-mix(in srgb, ${color} 62%, white), ${color})`;
+  }
+
+  // У узких секторов уменьшаем зазор, чтобы даже мелкие траты оставались видны.
+  const stops = [];
+  let offset = 0;
+  for (const seg of segs) {
+    const angle = 360 * seg.value / total;
+    const gap = Math.min(1.15, angle / 5);
+    const color = homeColor(seg.color);
+    const start = offset + gap, end = offset + angle - gap;
+    stops.push(`transparent ${start}deg`, `${color} ${start}deg`,
+      `color-mix(in srgb, ${color} 68%, white) ${end}deg`, `transparent ${end}deg`);
+    offset += angle;
+  }
+  return `conic-gradient(${stops.join(', ')})`;
+}
+
+function homeAmount(value) {
+  const text = money(value);
+  return `<b style="--length:${text.length}">${esc(text)}</b>`;
+}
+
+function donut(segs, exp, total) {
+  const label = segs.length
+    ? 'Расходы по категориям: ' + segs.map(s => `${s.name} ${share(s.value, exp)}%`).join(', ')
+    : 'Расходов за период нет';
+  const gradient = ringGradient(segs, exp);
+  return `<div class="orb" ${gradient ? `style="--spectrum:${gradient}"` : ''}>
+    <div class="dial" role="img" aria-label="${esc(label)}">
+      <div class="halo"></div>
+      <div class="halo diffuse"></div>
+      <div class="ring"></div>
+    </div>
+    <div class="center ${total < 0 ? 'neg' : ''}">
+      <span>Общий остаток</span>
+      ${homeAmount(total)}
+    </div>
+  </div>`;
+}
+
+function homeWallet(a) {
+  const value = balance(a);
+  return `<button type="button" class="item" data-act="wallet" data-id="${esc(a.id)}">
+    <span class="chip" style="--wallet-color:${homeColor(a.color)}">${ico(a.icon, 21, 1.8)}</span>
+    <span class="wallet-info">
+      <span class="what"><b>${esc(a.name)}</b>${a.inTotal === false ? '<span>Не входит в остаток</span>' : ''}</span>
+      <span class="sum ${value < 0 ? 'neg' : ''}">${esc(money(value))}</span>
+    </span>
+    ${ico('chevron-right', 16, 1.8)}
+  </button>`;
 }
 
 function renderHome() {
-  const p = S.period, list = inR(S.tx, range(p)), exp = sum(list, 'expense'), inc = sum(list, 'income'), segs = segments(list), total = totalBalance();
-  const grad = segs.length ? `conic-gradient(${segs.map((s, i, a) => { const from = a.slice(0, i).reduce((x, y) => x + y.value, 0) / exp * 100, to = from + s.value / exp * 100; return `${s.color} ${from.toFixed(1)}% ${to.toFixed(1)}%`; }).join(', ')})`
-    : 'conic-gradient(var(--accent), var(--income), var(--accent))';
-  const text = money(total), size = text.length <= 9 ? 30 : text.length <= 12 ? 25 : text.length <= 15 ? 20 : 17;
-  const label = segs.length ? 'Расходы по категориям: ' + segs.map(s => `${s.name} ${share(s.value, exp)}%`).join(', ') : 'Расходов за период нет';
-  const wallets = S.meta.accounts.map(a => `<button type="button" class="item" data-act="wallet" data-id="${esc(a.id)}"><span class="chip" style="background:${a.color}">${ico(a.icon)}</span><span class="what"><b>${esc(a.name)}</b>${a.inTotal === false ? '<span>не входит в остаток</span>' : ''}</span><span class="sum ${balance(a) < 0 ? 'neg' : ''}">${money(balance(a))}</span></button>`).join('');
+  const list = inR(S.tx, range(S.period));
+  const exp = sum(list, 'expense'), inc = sum(list, 'income');
+  const longAmounts = [exp, inc].some(value => money(value).length > 12);
   const stale = S.tx.length >= 15 && Date.now() - (S.meta.lastBackup || S.meta.since || Date.now()) > 30 * 864e5;
   return `<div id="view">
     ${S.updateReady ? `<div class="note"><span>Есть новая версия приложения.</span><button type="button" data-act="update">Обновить</button></div>` : ''}
-    <div class="orb" role="img" aria-label="${esc(label)}"><div class="glow" style="background:${grad}"></div>${donut(segs)}
-      <div class="center"><span>Остаток</span><b class="${total < 0 ? 'neg' : ''}" style="font-size:${size}px">${text}</b></div></div>
-    <div class="mbtns">
-      <button type="button" class="mbtn inc" data-act="add" data-type="income"><span class="ic-wrap">${ico('plus', 22, 2.4)}</span><span><b>Доход</b><small>${money(inc)}</small></span></button>
-      <button type="button" class="mbtn exp" data-act="add" data-type="expense"><span class="ic-wrap">${ico('minus', 22, 2.4)}</span><span><b>Расход</b><small>${money(exp)}</small></span></button>
+    ${donut(segments(list), exp, totalBalance())}
+    <div class="home-details">
+      <div class="mbtns${longAmounts ? ' wide' : ''}">
+        <button type="button" class="mbtn inc" data-act="add" data-type="income">
+          <span><i>${ico('plus', 18)}</i>Доход</span>
+          ${homeAmount(inc)}
+        </button>
+        <button type="button" class="mbtn exp" data-act="add" data-type="expense">
+          <span><i>${ico('minus', 18)}</i>Расход</span>
+          ${homeAmount(exp)}
+        </button>
+      </div>
+      <section class="wallets">
+        <div class="panel-head">
+          <h2>Кошельки</h2>
+          <button type="button" class="btn link" data-act="transfer">${ico('arrow-left-right', 16)}Перевод</button>
+          <button type="button" class="icon new-wallet" data-act="wallet" data-id="" aria-label="Новый кошелёк" title="Новый кошелёк">${ico('plus', 21)}</button>
+        </div>
+        ${S.meta.accounts.map(homeWallet).join('')}
+      </section>
     </div>
-    <section class="panel"><div class="panel-head"><h2>Кошельки</h2><button type="button" class="btn link" data-act="transfer">Перевод</button></div>${wallets}
-      <div class="stack" style="margin-top:4px"><button type="button" class="btn link" data-act="wallet" data-id="">Новый кошелёк</button></div></section>
     ${!S.updateReady && stale ? `<div class="note warn"><span>Записи хранятся только на этом телефоне. ${S.meta.lastBackup ? 'Последней копии больше месяца.' : 'Копию ещё не сохраняли.'}</span><button type="button" data-act="backup">Сохранить копию</button></div>` : ''}
   </div>`;
 }
