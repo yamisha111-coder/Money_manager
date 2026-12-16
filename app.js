@@ -163,7 +163,6 @@ const balance = a => S.tx.reduce((s, t) => {
   if (t.type === 'adjust' && t.acc === a.id) return s + t.amount * (t.sign < 0 ? -1 : 1);
   return s;
 }, a.start || 0);
-const totalBalance = () => S.meta.accounts.filter(a => a.inTotal !== false).reduce((s, a) => s + balance(a), 0);
 
 // ---------- отрисовка
 const themeColors = [...document.querySelectorAll('meta[name="theme-color"]')]
@@ -230,12 +229,12 @@ function ringGradient(segs, total) {
   return `conic-gradient(${stops.join(', ')})`;
 }
 
-function homeAmount(value) {
-  const text = money(value);
+function homeAmount(value, signed = false) {
+  const text = money(value, signed);
   return `<b style="--length:${text.length}">${esc(text)}</b>`;
 }
 
-function donut(segs, exp, total) {
+function donut(segs, exp, net) {
   const label = segs.length
     ? 'Расходы по категориям: ' + segs.map(s => `${s.name} ${share(s.value, exp)}%`).join(', ')
     : 'Расходов за период нет';
@@ -246,9 +245,9 @@ function donut(segs, exp, total) {
       <div class="halo diffuse"></div>
       <div class="ring"></div>
     </div>
-    <div class="center ${total < 0 ? 'neg' : ''}">
-      <span>Общий остаток</span>
-      ${homeAmount(total)}
+    <div class="center ${net < 0 ? 'neg' : ''}">
+      <span>Итог ${pphrase(S.period)}</span>
+      ${homeAmount(net, true)}
     </div>
   </div>`;
 }
@@ -272,7 +271,7 @@ function renderHome() {
   const stale = S.tx.length >= 15 && Date.now() - (S.meta.lastBackup || S.meta.since || Date.now()) > 30 * 864e5;
   return `<div id="view">
     ${S.updateReady ? `<div class="note"><span>Есть новая версия приложения.</span><button type="button" data-act="update">Обновить</button></div>` : ''}
-    ${donut(segments(list), exp, totalBalance())}
+    ${donut(segments(list), exp, inc - exp)}
     <div class="home-details">
       <div class="mbtns${longAmounts ? ' wide' : ''}">
         <button type="button" class="mbtn inc" data-act="add" data-type="income">

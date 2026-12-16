@@ -65,7 +65,7 @@ button { cursor: pointer; }
 html.home {
   --canvas: #F6F8FC; --surface: #FFF; --fg: #172034; --secondary: #606B80;
   --edge: #E4E9F2; --rail: #E9EDF5; --action: #425DCA;
-  --positive: #0A8563; --negative: #D25643; --ticks: #8895AF;
+  --positive: #0A8563; --negative: #D25643;
   --bloom: .47; --haze: .52;
   background: var(--canvas);
 }
@@ -73,7 +73,7 @@ html.home {
   html.home {
     --canvas: #0D111B; --surface: #171D2B; --fg: #F2F5FD; --secondary: #A2ACC3;
     --edge: #242D40; --rail: #151B28; --action: #9DB3FF;
-    --positive: #5DE0B3; --negative: #FF917E; --ticks: #74829D;
+    --positive: #5DE0B3; --negative: #FF917E;
     --bloom: .55; --haze: .64;
   }
 }
@@ -84,7 +84,7 @@ html.home {
   color: var(--ink);
 }
 .home .app.no-fab { padding-bottom: calc(var(--nav) + 12px + env(safe-area-inset-bottom)); }
-.home .app { padding-inline: clamp(16px, 5.2vw, 28px); }
+.home .app { overflow-x: clip; padding-inline: clamp(16px, 5.2vw, 28px); }
 .home #main { padding: 0; }
 .home .pbar { padding: 18px 0 0; }
 .home .pnav { gap: 6px; margin: 0 0 14px; }
@@ -107,18 +107,17 @@ html.home {
   width: min(82vw, clamp(222px, 100svh - 472px, 36svh), 320px);
   aspect-ratio: 1; margin: 20px auto 22px; position: relative; display: grid; place-items: center;
 }
-.dial, .dial::before, .halo, .halo::before, .ring {
+.dial, .halo, .halo::before, .ring {
   position: absolute; inset: 0; border-radius: 50%; pointer-events: none;
-}
-.dial::before {
-  content: ""; background: var(--ticks); opacity: .56;
-  mask: repeating-conic-gradient(from -.22deg, black 0 .44deg, transparent .44deg 3.6deg),
-    radial-gradient(closest-side, transparent 94.8%, black 95.2% 97%, transparent 97.4%);
-  mask-composite: intersect;
 }
 .halo::before { content: ""; background: var(--spectrum); mask: var(--band); }
 .halo { opacity: var(--bloom); filter: blur(7px); }
-.halo.diffuse { opacity: var(--haze); filter: blur(24px) saturate(1.35); }
+.halo.diffuse {
+  inset: -14% max(-30%, 50% - min(50vw, 260px));
+  opacity: var(--haze); filter: none;
+  mask: radial-gradient(ellipse closest-side, transparent 40%, #0002 53%, #0009 66%, #0005 80%, transparent 100%);
+}
+.halo.diffuse::before { mask: none; filter: blur(28px) saturate(1.3); }
 .ring {
   clip-path: circle(45%);
   background: radial-gradient(closest-side, transparent 76%, #FFFFFF70 76.8%, transparent 79.5%, #2135730D 85%, #FFFFFFA3 87.8%, transparent 88%), var(--spectrum);
