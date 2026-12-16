@@ -77,14 +77,14 @@ html.home {
     --bloom: .55; --haze: .64;
   }
 }
-.home body { background: var(--canvas); }
+.home body { overflow-x: clip; background: var(--canvas); }
 .home .app, .home .tabs {
   --paper: var(--canvas); --card: var(--surface); --ink: var(--fg); --ink2: var(--secondary);
   --line: var(--edge); --accent: var(--action); --danger: var(--negative);
   color: var(--ink);
 }
 .home .app.no-fab { padding-bottom: calc(var(--nav) + 12px + env(safe-area-inset-bottom)); }
-.home .app { overflow-x: clip; padding-inline: clamp(16px, 5.2vw, 28px); }
+.home .app { padding-inline: clamp(16px, 5.2vw, 28px); }
 .home #main { padding: 0; }
 .home .pbar { padding: 18px 0 0; }
 .home .pnav { gap: 6px; margin: 0 0 14px; }
@@ -114,9 +114,13 @@ html.home {
 .halo::before { content: ""; background: var(--spectrum); mask: var(--band); }
 .halo { opacity: var(--bloom); filter: blur(7px); }
 .halo.diffuse {
-  inset: -14% max(-30%, 50% - min(50vw, 260px));
+  /* Свет затухает за краями экрана. Центр маски привязан к диаметру кольца. */
+  --spread: 68vw;
+  inset: -14% calc(50% - var(--spread));
   opacity: var(--haze); filter: none;
-  mask: radial-gradient(ellipse closest-side, transparent 40%, #0002 53%, #0009 66%, #0005 80%, transparent 100%);
+  mask: radial-gradient(ellipse closest-side, #0009 45%, #0006 74%, transparent 100%),
+    radial-gradient(circle closest-side, transparent 40%, black 66%);
+  mask-composite: intersect;
 }
 .halo.diffuse::before { mask: none; filter: blur(28px) saturate(1.3); }
 .ring {
@@ -202,7 +206,8 @@ html.home {
   .home .pnav { margin: 0; }
   .home .pnav h1 { font-size: 30px; }
   .home #view { align-items: start; padding-top: clamp(30px, 7vh, 76px); row-gap: 24px; }
-  .home-details { align-self: center; }
+  .home-details { position: relative; align-self: center; }
+  .halo.diffuse { --spread: 90vw; }
   .home .note { grid-column: 1 / -1; }
   .orb { width: 100%; margin: 0; }
   .orb .center b { font-size: min(17cqw, 48px, calc(170cqw / var(--length))); }
