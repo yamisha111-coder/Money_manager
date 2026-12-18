@@ -13,8 +13,31 @@ const MONTHS_DAT = ['январю', 'февралю', 'марту', 'апрел�
 const MONTHS_PREP = ['январе', 'феврале', 'марте', 'апреле', 'мае', 'июне', 'июле', 'августе', 'сентябре', 'октябре', 'ноябре', 'декабре'];
 const MONTHS_SHORT = ['янв', 'фев', 'мар', 'апр', 'май', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
 const WD = ['вс', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'];
-// Цвета категорий: по мотивам рублёвых купюр. Белый значок читается на каждом.
-const PALETTE = ['#3F7F47', '#B83E26', '#33649F', '#87663F', '#566F80', '#A23F6E', '#6E4F9A', '#946B19', '#286F76', '#7A5E2E', '#25704A', '#357A7A', '#B4561F', '#60636F'];
+// Цвета категорий: 13 оттенков по кругу с одинаковой светлотой и насыщенностью (OKLCH)
+// и нейтральный серый. Поэтому сектора кольца весят одинаково и не спорят друг с другом.
+const PALETTE = ['#DF695C', '#E8894A', '#EDB345', '#ADB33C', '#68B460', '#42B389', '#43B2AC', '#26A2BF', '#398AD6', '#6875D8', '#9B6BCE', '#C265B0', '#D5607B', '#7F8793'];
+const GREY = PALETTE[13];
+// Любой старый или импортированный цвет приводим к ближайшему по оттенку цвету палитры.
+const lin = v => ((v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+function oklab(hex) {
+  const n = parseInt(hex.slice(1), 16), r = lin((n >> 16) & 255), g = lin((n >> 8) & 255), b = lin(n & 255);
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b), m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b), s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  return [0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s, 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s];
+}
+const HUES = PALETTE.slice(0, 13).map(h => { const [, a, b] = oklab(h); return Math.atan2(b, a); });
+const toneCache = new Map();
+function homeColor(color) {
+  const hex = String(color || '').toUpperCase();
+  if (PALETTE.includes(hex)) return hex;
+  if (!/^#[\dA-F]{6}$/.test(hex)) return GREY;
+  if (!toneCache.has(hex)) {
+    const [, a, b] = oklab(hex), h = Math.atan2(b, a);
+    let best = GREY, gap = Infinity;
+    if (Math.hypot(a, b) >= 0.035) HUES.forEach((t, i) => { const d = Math.abs(Math.atan2(Math.sin(h - t), Math.cos(h - t))); if (d < gap) { gap = d; best = PALETTE[i]; } });
+    toneCache.set(hex, best);
+  }
+  return toneCache.get(hex);
+}
 const CURRENCIES = ['₽', '$', '€', '₸', 'Br'];
 const KINDS = { week: 'Неделя', month: 'Месяц', year: 'Год', all: 'Всё' };
 const WALLET_ICONS = ['credit-card', 'banknote', 'wallet', 'piggy-bank', 'trending-up', 'chart-line', 'landmark', 'coins', 'bitcoin', 'briefcase', 'house', 'gem'];
@@ -34,24 +57,26 @@ const GUESS = [['фастфуд', 'hamburger'], ['бургер', 'hamburger'], [
 // Ключ ищется в начале слова: «соседа» не должно попасть в «еда».
 const guessIcon = (name, fallback) => { const words = String(name).toLowerCase().split(/[^a-zа-яё0-9]+/); const hit = GUESS.find(([k]) => words.some(w => w.startsWith(k))); return hit ? hit[1] : fallback; };
 
+const VERSION = 3;
 const defaults = () => ({
-  version: 2, currency: '₽', lastBackup: null, lastAcc: 'card', since: Date.now(),
-  accounts: [{ id: 'card', name: 'Карта', start: 0, icon: 'credit-card', color: PALETTE[2], inTotal: true },
-    { id: 'cash', name: 'Наличные', start: 0, icon: 'banknote', color: PALETTE[0], inTotal: true }],
+  version: VERSION, currency: '₽', lastBackup: null, lastAcc: 'card', since: Date.now(),
+  accounts: [{ id: 'card', name: 'Карта', start: 0, icon: 'credit-card', color: PALETTE[8], inTotal: true },
+    { id: 'cash', name: 'Наличные', start: 0, icon: 'banknote', color: PALETTE[4], inTotal: true }],
   categories: [
-    ['food', 'Продукты', 0, 'shopping-cart'], ['cafe', 'Кафе и рестораны', 1, 'utensils-crossed'], ['transport', 'Транспорт', 2, 'bus'], ['home', 'Жильё и коммуналка', 3, 'house'],
-    ['phone', 'Связь и интернет', 4, 'wifi'], ['health', 'Здоровье', 5, 'heart-pulse'], ['clothes', 'Одежда', 6, 'shirt'], ['fun', 'Развлечения', 7, 'ticket'],
-    ['subs', 'Подписки', 8, 'repeat'], ['gifts', 'Подарки', 9, 'gift'], ['other', 'Другое', 13, 'circle-ellipsis'],
+    ['food', 'Продукты', 4, 'shopping-cart'], ['cafe', 'Кафе и рестораны', 1, 'utensils-crossed'], ['transport', 'Транспорт', 8, 'bus'], ['home', 'Жильё и коммуналка', 10, 'house'],
+    ['phone', 'Связь и интернет', 7, 'wifi'], ['health', 'Здоровье', 12, 'heart-pulse'], ['clothes', 'Одежда', 9, 'shirt'], ['fun', 'Развлечения', 2, 'ticket'],
+    ['subs', 'Подписки', 6, 'repeat'], ['gifts', 'Подарки', 11, 'gift'], ['other', 'Другое', 13, 'circle-ellipsis'],
   ].map(([id, name, c, icon]) => ({ id, name, type: 'expense', color: PALETTE[c], icon, hidden: false }))
-    .concat([['salary', 'Зарплата', 10, 'briefcase'], ['side', 'Подработка', 11, 'briefcase'], ['gift-in', 'Подарки', 7, 'gift'], ['cashback', 'Возвраты и кэшбэк', 12, 'coins'], ['other-in', 'Другое', 13, 'circle-ellipsis']]
+    .concat([['salary', 'Зарплата', 5, 'briefcase'], ['side', 'Подработка', 6, 'briefcase'], ['gift-in', 'Подарки', 11, 'gift'], ['cashback', 'Возвраты и кэшбэк', 2, 'coins'], ['other-in', 'Другое', 13, 'circle-ellipsis']]
       .map(([id, name, c, icon]) => ({ id, name, type: 'income', color: PALETTE[c], icon, hidden: false }))),
 });
-// Данные версии 1 получают значки, цвета кошельков и флаг «в общей сумме».
+// Версия 1 получает значки и флаг «в общем остатке», версия 2 — цвета из новой палитры.
 function migrate(m) {
   m.accounts = (m.accounts && m.accounts.length ? m.accounts : defaults().accounts)
-    .map((a, i) => ({ icon: guessIcon(a.name, 'wallet'), color: PALETTE[[2, 0, 8, 6, 4, 12][i % 6]], inTotal: true, start: 0, ...a }));
+    .map((a, i) => ({ icon: guessIcon(a.name, 'wallet'), color: PALETTE[[8, 4, 10, 6, 1, 12][i % 6]], inTotal: true, start: 0, ...a }));
   m.categories = (m.categories || []).map(c => ({ icon: guessIcon(c.name, c.type === 'income' ? 'banknote' : 'tag'), hidden: false, ...c }));
-  m.version = 2;
+  if ((m.version || 1) < 3) [...m.accounts, ...m.categories].forEach(x => { x.color = homeColor(x.color); });
+  m.version = VERSION;
   return m;
 }
 
@@ -108,6 +133,13 @@ function prevRange(p) {
   const cut = addDays(pa, daysBetween(a, today()));
   return [pa, cut < pb ? cut : pb];
 }
+// «1–18 ноября», «28 октября – 3 ноября» или «1 ноября».
+function spanText([a, b]) {
+  const x = D(a), y = D(b), yr = d => (d.getFullYear() === new Date().getFullYear() ? '' : ' ' + d.getFullYear());
+  if (a === b) return `${x.getDate()} ${MONTHS_GEN[x.getMonth()]}${yr(x)}`;
+  if (x.getMonth() === y.getMonth() && x.getFullYear() === y.getFullYear()) return `${x.getDate()}–${y.getDate()} ${MONTHS_GEN[y.getMonth()]}${yr(y)}`;
+  return `${x.getDate()} ${MONTHS_GEN[x.getMonth()]}${x.getFullYear() === y.getFullYear() ? '' : yr(x)} – ${y.getDate()} ${MONTHS_GEN[y.getMonth()]}${yr(y)}`;
+}
 const prevName = p => (p.kind === 'week' ? 'прошлой неделе' : p.kind === 'month' ? MONTHS_DAT[mIdx(shiftP(p, -1).anchor)] : (+p.anchor.slice(0, 4) - 1) + ' году');
 
 // ---------- деньги
@@ -163,6 +195,13 @@ const balance = a => S.tx.reduce((s, t) => {
   if (t.type === 'adjust' && t.acc === a.id) return s + t.amount * (t.sign < 0 ? -1 : 1);
   return s;
 }, a.start || 0);
+const totalBalance = () => S.meta.accounts.filter(a => a.inTotal !== false).reduce((s, a) => s + balance(a), 0);
+// Сколько раз категорией пользовались за последние 120 дней: частые идут первыми в форме.
+function usage(type) {
+  const since = addDays(today(), -120), n = new Map();
+  for (const t of S.tx) if (t.type === type && t.date >= since) n.set(t.cat, (n.get(t.cat) || 0) + 1);
+  return n;
+}
 
 // ---------- отрисовка
 function periodData() {
@@ -204,61 +243,35 @@ function segments(list) {
   if (rest) top.push({ color: '#8A938F', value: rest, name: 'Остальное', icon: 'circle-ellipsis' });
   return top;
 }
-// Общие оттенки категорий и кошельков на всех вкладках.
-const HOME_COLORS = [
-  '#37CE99', '#FF8063', '#629CFB', '#D39A67', '#86ACC5', '#F27EB4', '#AF8BFF',
-  '#F5BD51', '#34C4CC', '#C6A663', '#4EBA77', '#65D5C2', '#FF994F', '#939CAF',
-];
-function homeColor(color) {
-  return HOME_COLORS[PALETTE.indexOf(color)] || (/^#[\da-f]{6}$/i.test(color) ? color : '#939CAF');
-}
-
+// Сектора кольца: ровные цвета и тонкие зазоры. У узких долей зазор меньше, чтобы они не пропали.
 function ringGradient(segs, total) {
   if (!total) return '';
-  if (segs.length === 1) {
-    const color = homeColor(segs[0].color);
-    return `conic-gradient(${color}, color-mix(in srgb, ${color} 62%, white), ${color})`;
-  }
-
-  // У узких секторов уменьшаем зазор, чтобы даже мелкие траты оставались видны.
+  if (segs.length === 1) return `conic-gradient(${homeColor(segs[0].color)} 0 360deg)`;
   const stops = [];
   let offset = 0;
   for (const seg of segs) {
-    const angle = 360 * seg.value / total;
-    const gap = Math.min(1.15, angle / 5);
-    const color = homeColor(seg.color);
+    const angle = 360 * seg.value / total, gap = Math.min(1.2, angle / 5), color = homeColor(seg.color);
     const start = offset + gap, end = offset + angle - gap;
-    stops.push(`transparent ${start}deg`, `${color} ${start}deg`,
-      `color-mix(in srgb, ${color} 68%, white) ${end}deg`, `transparent ${end}deg`);
+    stops.push(`transparent ${start.toFixed(2)}deg`, `${color} ${start.toFixed(2)}deg ${end.toFixed(2)}deg`, `transparent ${end.toFixed(2)}deg`);
     offset += angle;
   }
   return `conic-gradient(${stops.join(', ')})`;
 }
 
-// Значки расходятся от своих секторов. Оставляем промежуток даже у узких долей.
+// По одному значку у каждой заметной доли (от 5%), напротив середины её сектора.
+// Значок — подпись сектора, а не украшение, поэтому он не повторяется и не летает.
 function expenseFlights(segs, total, flat) {
   if (!total) return '';
   const icons = [];
-  let offset = 0, first, last;
+  let offset = 0, last = -99;
   for (const seg of segs) {
-    const sweep = 360 * seg.value / total;
-    const count = Math.max(1, Math.round(sweep / 45));
-    for (let i = 0; i < count; i++) {
-      const angle = offset + sweep * (i + .5) / count;
-      if (icons.length && (angle - last < 24 || first + 360 - angle < 24)) continue;
-      first ??= angle;
-      last = angle;
-      // По бокам больше места для полёта, сверху и снизу находятся кнопки.
-      const rad = angle * Math.PI / 180;
-      const reach = 51 + 6 * Math.sin(rad) ** 2 + 5 * Math.sin(2 * rad) ** 2;
-      const n = icons.length;
-      // Линия идёт от 3 до 97 в viewBox и раскрывается из нижней точки.
-      const along = 3 + 94 * ((angle + 180) % 360) / 360;
-      const style = `--angle:${angle.toFixed(2)}deg;--reach:${reach.toFixed(2)}cqw;--along:${along.toFixed(2)}%;--tone:${homeColor(seg.color)};
-        --drift:${n % 2 ? -1 : 1};--cycle:${6 + (n * 2) % 5}s;--delay:-${(n * 2.7 + 1.8).toFixed(1)}s`;
-      icons.push(`<span style="${style}">${ico(seg.icon, 17, 1.9)}</span>`);
-    }
+    const sweep = 360 * seg.value / total, angle = offset + sweep / 2;
     offset += sweep;
+    if (sweep < 18 || angle - last < 22 || icons.length >= 7) continue;
+    last = angle;
+    // Линия идёт от 3 до 97 в viewBox и раскрывается из нижней точки.
+    const along = 3 + 94 * ((angle + 180) % 360) / 360;
+    icons.push(`<span style="--angle:${angle.toFixed(2)}deg;--reach:56cqw;--along:${along.toFixed(2)}%;--tone:${homeColor(seg.color)}">${ico(seg.icon, 17, 1.9)}</span>`);
   }
   return `<div class="flights${flat ? ' along-line' : ''}" aria-hidden="true">${icons.join('')}</div>`;
 }
@@ -286,12 +299,7 @@ function unfoldChart(segs, total, flat) {
       <filter id="lineGlow" filterUnits="userSpaceOnUse" x="-45" y="-100" width="190" height="260" color-interpolation-filters="sRGB">
         <feGaussianBlur stdDeviation="8 20"/>
       </filter>
-      <linearGradient id="idleArc" gradientUnits="userSpaceOnUse" x1="3" x2="97">
-        <stop stop-color="#55DFBC"/><stop offset=".28" stop-color="#63BCFF"/>
-        <stop offset=".52" stop-color="#9184FF"/><stop offset=".78" stop-color="#51D5ED"/>
-        <stop offset="1" stop-color="#55DFBC"/>
-      </linearGradient>
-      <g id="arcColors">${colors || '<use href="#arc" stroke="url(#idleArc)"/>'}</g>
+      <g id="arcColors">${colors || '<use href="#arc" style="stroke:var(--track)"/>'}</g>
     </defs>
     <use class="aura" href="#arcColors"/>
     <use class="shine" href="#arcColors"/>
@@ -557,7 +565,7 @@ function renderHome({ list, inc, exp } = periodData()) {
       ${amountCards(inc, exp)}
       <section class="wallets">
         <div class="panel-head">
-          <h2>Кошельки</h2>
+          <div class="heading"><h2>Кошельки</h2><span>Остаток ${esc(money(totalBalance()))}</span></div>
           <button type="button" class="btn link" data-act="transfer">${ico('arrow-left-right', 16)}Перевод</button>
           <button type="button" class="icon new-wallet" data-act="wallet" data-id="" aria-label="Новый кошелёк" title="Новый кошелёк">${ico('plus', 21)}</button>
         </div>
@@ -606,28 +614,24 @@ function renderOps({ list, inc, exp }) {
 }
 
 // ---------- аналитика
-function bars(groups, labels, keys) {
-  // groups: [[v1, v2?], ...]; keys: colors per series
+// groups: [[v1, v2?], ...]; keys: цвет каждой серии; avg: пунктир среднего (для одной серии).
+function bars(groups, labels, keys, avg = 0) {
   const W = 320, H = 130, top = 6, base = H - 18, n = groups.length, cw = W / n, series = groups[0].length;
-  const max = Math.max(1, ...groups.flat()), bw = Math.max(2, Math.min(16, cw * (series > 1 ? 0.3 : 0.62)));
+  const max = Math.max(1, ...groups.flat()), bw = Math.max(2, Math.min(14, cw * (series > 1 ? 0.3 : 0.58)));
   const h = v => (v / max) * (base - top);
   const rects = groups.map((g, i) => g.map((v, j) => {
     const x = i * cw + cw / 2 + (series > 1 ? (j ? 1 : -bw - 1) : -bw / 2), hh = v > 0 ? Math.max(2, h(v)) : 0;
-    return hh ? `<rect x="${x.toFixed(1)}" y="${(base - hh).toFixed(1)}" width="${bw.toFixed(1)}" height="${hh.toFixed(1)}" rx="${Math.min(5, bw / 2, hh / 2)}" fill="url(#series-${j})"/>` : '';
+    return hh ? `<rect x="${x.toFixed(1)}" y="${(base - hh).toFixed(1)}" width="${bw.toFixed(1)}" height="${hh.toFixed(1)}" rx="${Math.min(2, bw / 2)}" style="fill:${keys[j]}"/>` : '';
   }).join('')).join('');
-  const gradients = keys.map((color, i) => `<linearGradient id="series-${i}" x2="0%" y2="100%">
-    <stop style="stop-color:${color}"/><stop offset="1" style="stop-color:${color}" stop-opacity=".48"/>
-  </linearGradient>`).join('');
   const every = n > 12 || String(labels[0]).length > 3 ? Math.ceil(n / 7) : 1;
   const text = labels.map((label, i) => {
     if (i !== n - 1 && (i % every || n - 1 - i < every / 2)) return '';
     const x = Math.min(W - 10, Math.max(10, (i + .5) * cw));
     return `<text x="${x.toFixed(1)}" y="${H - 4}" text-anchor="middle">${label}</text>`;
   }).join('');
+  const mean = avg > 0 ? `<path d="M0 ${(base - h(avg)).toFixed(1)}H${W}" style="stroke:var(--ink)" stroke-width="1" stroke-dasharray="4 4" opacity=".55"/>` : '';
   return `<svg class="chart" viewBox="0 0 ${W} ${H}" aria-hidden="true">
-    <defs>${gradients}</defs>
-    <path d="M0 ${top}H${W} M0 ${(top + base) / 2}H${W}" stroke="var(--line)" stroke-dasharray="3 5"/>
-    <path d="M0 ${base}H${W}" stroke="var(--line)"/>${rects}${text}
+    <path d="M0 ${base}H${W}" style="stroke:var(--line)"/>${rects}${mean}${text}
   </svg>`;
 }
 function renderStats({ list, inc, exp }) {
@@ -636,14 +640,14 @@ function renderStats({ list, inc, exp }) {
     <div class="result ${net < 0 ? 'neg' : ''}"><span>Итог ${pphrase(p)}</span>${amountLabel(net, true)}</div>
     ${amountCards(inc, exp, true)}
   </section>`;
-  const IE = ['var(--mint)', 'var(--blue)'];
+  const IE = ['var(--positive)', 'var(--ink)'];
   let dyn = '';
   if (p.kind === 'week' || p.kind === 'month') {
     const n = daysBetween(r[0], r[1]) + 1, vals = Array(n).fill(0);
     list.forEach(t => { if (t.type === 'expense') vals[daysBetween(r[0], t.date)] += t.amount; });
     const passed = isNow(p) ? daysBetween(r[0], today()) + 1 : n, avg = exp / passed;
     const labels = vals.map((_, i) => (p.kind === 'week' ? WD[D(addDays(r[0], i)).getDay()] : String(i + 1)));
-    dyn = exp ? `<section class="panel"><h2>Расходы по дням</h2><p class="muted">В среднем ${money(Math.round(avg / 100) * 100)} в день.</p>${bars(vals.map(v => [v]), labels, ['var(--blue)'])}</section>` : '';
+    dyn = exp ? `<section class="panel"><h2>Расходы по дням</h2><p class="muted">В среднем ${money(Math.round(avg / 100) * 100)} в день, пунктиром.</p>${bars(vals.map(v => [v]), labels, ['var(--ink)'], avg)}</section>` : '';
   } else {
     const rows = p.kind === 'year'
       ? Array.from({ length: 12 }, (_, i) => { const m = p.anchor.slice(0, 4) + '-' + pad(i + 1); return { key: m, name: cap1(MONTHS[i]), short: MONTHS_SHORT[i], l: list.filter(t => t.date.startsWith(m)) }; })
@@ -651,19 +655,19 @@ function renderStats({ list, inc, exp }) {
     const data = rows.map(x => ({ ...x, inc: sum(x.l, 'income'), exp: sum(x.l, 'expense') }));
     const shown = data.filter(x => x.inc || x.exp).reverse();
     dyn = `<section class="panel"><h2>${p.kind === 'year' ? 'По месяцам' : 'По годам'}</h2>${bars(data.map(x => [x.inc, x.exp]), data.map(x => x.short), IE)}
-      <div class="keys"><span><span class="dot" style="background:var(--mint)"></span>доходы</span><span><span class="dot" style="background:var(--blue)"></span>расходы</span></div>
+      <div class="keys"><span><span class="dot" style="background:var(--positive)"></span>доходы</span><span><span class="dot" style="background:var(--ink)"></span>расходы</span></div>
       <div style="margin-top:8px">${shown.map(x => `<button type="button" class="item" data-act="drill" data-v="${x.key}"><span class="what"><b>${x.name}</b><span>доходы ${money(x.inc)}</span><span>расходы ${money(x.exp)}</span></span><span class="sum ${x.inc - x.exp > 0 ? 'pos' : x.inc - x.exp < 0 ? 'neg' : ''}">${money(x.inc - x.exp, true)}</span>${ico('chevron-right', 18)}</button>`).join('') || '<p class="muted">Записей нет.</p>'}</div></section>`;
   }
   const t = S.anType, total = t === 'expense' ? exp : inc, rows = byCat(list, t), pr0 = prevRange(p), prev = new Map(byCat(inR(S.tx, pr0), t));
   const pr = prev.size ? pr0 : null; // в прошлом периоде записей нет: сравнивать не с чем
   const delta = (id, v) => { if (!pr) return ''; const q = prev.get(id) || 0; if (!q) return 'раньше не было'; const d = v - q; return Math.abs(d) < v * 0.01 ? 'без изменений' : `${money(d, true)} к ${prevName(p)}`; };
   const seg = `<div class="seg" role="group" aria-label="Что показать"><button type="button" data-act="antype" data-v="expense" aria-pressed="${t === 'expense'}">Расходы</button><button type="button" data-act="antype" data-v="income" aria-pressed="${t === 'income'}">Доходы</button></div>`;
-  const cmp = pr && isNow(p) && rows.length ? `<p class="muted comparison">Сравнение за тот же период · ${pr[0] === pr[1] ? D(pr[0]).getDate() + ' ' + MONTHS_GEN[D(pr[0]).getMonth()] : `${D(pr[0]).getDate()} ${MONTHS_GEN[D(pr[0]).getMonth()]} – ${D(pr[1]).getDate()} ${MONTHS_GEN[D(pr[1]).getMonth()]}`}.</p>` : '';
+  const cmp = pr && isNow(p) && rows.length ? `<p class="muted comparison">Изменения считаются к тому же отрезку: ${spanText(pr)}.</p>` : '';
   const catRows = rows.length ? rows.map(([id, v]) => {
     const c = cat(id), change = delta(id, v);
     return `<button type="button" class="item" data-act="category-ops" data-id="${esc(id)}" aria-haspopup="dialog">
       ${tintedIcon(c)}
-      <span class="what"><b>${esc(c.name)}</b><span>${share(v, total)}%${change ? ' · ' + change : ''}</span>
+      <span class="what"><b>${esc(c.name)}</b><span>${share(v, total)}%${change ? ', ' + change : ''}</span>
         <span class="bar"><i style="width:${total ? (v / total * 100).toFixed(2) : 0}%;background:${homeColor(c.color)}"></i></span>
       </span>
       <span class="sum">${money(v)}${ico('chevron-right', 16, 1.8)}</span>
@@ -679,14 +683,20 @@ function renderStats({ list, inc, exp }) {
 function renderSettings() {
   const used = new Map(); S.tx.forEach(t => used.set(t.cat, (used.get(t.cat) || 0) + 1));
   const create = (act, label, type = '') => `<button type="button" class="icon create" data-act="${act}" data-id="" data-type="${type}" aria-label="${label}" title="${label}">${ico('plus', 21)}</button>`;
-  const categoryGroup = (type, title, label) => `<section>
-    <div class="panel-head"><h2>${title}</h2>${create('category', label, type)}</div>
-    ${S.meta.categories.filter(c => c.type === type).map(c => `<button type="button" class="item" data-act="category" data-id="${esc(c.id)}">
+  const catRow = c => `<button type="button" class="item" data-act="category" data-id="${esc(c.id)}">
       ${tintedIcon(c)}
-      <span class="what"><b>${esc(c.name)}</b><span>${c.hidden ? 'Скрыта' : used.get(c.id) ? used.get(c.id) + ' зап.' : 'Пока без записей'}</span></span>
+      <span class="what"><b>${esc(c.name)}</b><span>${used.get(c.id) ? used.get(c.id) + ' зап.' : 'Пока без записей'}</span></span>
       ${ico('chevron-right', 16, 1.8)}
-    </button>`).join('')}
+    </button>`;
+  // Скрытые категории не мешают в общем списке: они собраны внизу и раскрываются по нажатию.
+  const categoryGroup = (type, title, label) => {
+    const all = S.meta.categories.filter(c => c.type === type), hidden = all.filter(c => c.hidden);
+    return `<section>
+    <div class="panel-head"><h2>${title}</h2>${create('category', label, type)}</div>
+    ${all.filter(c => !c.hidden).map(catRow).join('')}
+    ${hidden.length ? `<details class="hidden-cats"><summary>Скрытые: ${hidden.length}</summary>${hidden.map(catRow).join('')}</details>` : ''}
   </section>`;
+  };
   const last = S.meta.lastBackup ? new Date(S.meta.lastBackup) : null;
   const canShare = !!(navigator.canShare && self.File && navigator.canShare({ files: [new File(['{}'], 'x.json', { type: 'application/json' })] }));
   return `<div class="preferences">
@@ -758,7 +768,9 @@ function txSheet(id, type) {
 }
 function readTx() { const f = $('#txForm'); if (!f) return; S.form.amount = f.amount.value; S.form.date = f.date.value; S.form.note = f.note.value; }
 function drawTx(first) {
-  const F = S.form, cats = S.meta.categories.filter(c => c.type === F.type && (!c.hidden || c.id === F.cat)), one = S.meta.accounts.length < 2;
+  const F = S.form, used = usage(F.type), one = S.meta.accounts.length < 2;
+  const cats = S.meta.categories.map((c, i) => [c, i]).filter(([c]) => c.type === F.type && (!c.hidden || c.id === F.cat))
+    .sort(([a, i], [b, j]) => (used.get(b.id) || 0) - (used.get(a.id) || 0) || i - j).map(([c]) => c);
   const title = F.id ? 'Запись' : { expense: 'Новый расход', income: 'Новый доход', transfer: 'Перевод' }[F.type];
   const body = F.type === 'transfer'
     ? (one ? `<p class="muted" style="margin-bottom:14px">Для перевода нужен второй кошелёк.</p><div class="stack" style="margin:0 0 14px"><button type="button" class="btn" data-act="wallet" data-id="">Создать кошелёк</button></div>`
@@ -836,7 +848,7 @@ function download(name, text, mime) {
   const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 4000);
 }
-const backupText = () => JSON.stringify({ app: 'finance-pwa', version: 2, exported: new Date().toISOString(), meta: S.meta, tx: S.tx });
+const backupText = () => JSON.stringify({ app: 'finance-pwa', version: VERSION, exported: new Date().toISOString(), meta: S.meta, tx: S.tx });
 async function markBackup() { S.meta.lastBackup = Date.now(); await saveMeta(); render(); }
 async function backup() { download(`finance-${today()}.json`, backupText(), 'application/json'); await markBackup(); toast('Копия сохранена в загрузки'); }
 async function shareBackup() {
@@ -993,7 +1005,7 @@ async function boot() {
     S.tx = await db.all('tx');
     S.meta = migrate(meta ? Object.assign(defaults(), meta) : defaults());
     if (!meta || !meta.since) S.meta.since = Math.min(Date.now(), ...S.tx.map(t => t.created || Date.now()));
-    if (!meta || !meta.since || meta.version !== 2) await saveMeta();
+    if (!meta || !meta.since || meta.version !== VERSION) await saveMeta();
   } catch (e) {
     $('#main').innerHTML = '<div class="empty"><b>Не удалось открыть память приложения</b>Браузер не дал доступ к хранилищу. Если это режим инкогнито, откройте приложение в обычном окне.</div>';
     return;

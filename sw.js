@@ -1,5 +1,5 @@
 // Офлайн-кэш приложения. При выпуске новой версии меняется VERSION.
-const VERSION = 'v2.12';
+const VERSION = 'v3';
 const CACHE = 'finance-' + VERSION;
 const FILES = [
   './', './index.html', './app.js', './icons.js', './manifest.webmanifest',
