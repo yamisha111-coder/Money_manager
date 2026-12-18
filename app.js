@@ -323,36 +323,86 @@ const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 const scroller = $('#app');
 const mobileHome = matchMedia('(max-width: 859px)');
 let chartMotion = null;
+// После округления браузером scrollTop может не попасть в целый CSS-пиксель.
+const snapTolerance = .75;
+
+function stopFoldSnap(chart) {
+  if (chart.timer) clearTimeout(chart.timer);
+  if (chart.frame) cancelAnimationFrame(chart.frame);
+  chart.timer = chart.frame = 0;
+}
+
+// Доводим только незавершённое превращение. За его пределами список
+// кошельков сохраняет всю нативную прокрутку и инерцию.
+function snapFold(chart) {
+  if (chart !== chartMotion || chart.touching || chart.frame) return;
+  stopFoldSnap(chart);
+  const from = scroller.scrollTop;
+  const end = chart.start + chart.travel;
+  if (from <= chart.start || from >= end) return;
+  const delta = from - Math.max(chart.start, Math.min(chart.origin, end));
+  const threshold = Math.min(16, chart.travel * .1);
+  const fold = Math.abs(delta) >= threshold ? delta > 0 : from > chart.start + chart.travel / 2;
+  const target = fold ? end : chart.start;
+  const distance = target - from;
+  const duration = 180 + 210 * Math.abs(distance) / chart.travel;
+  let started;
+  function step(now) {
+    started ??= now;
+    const t = reduced.matches || Math.abs(distance) < 1 ? 1 : Math.min(1, (now - started) / duration);
+    scroller.scrollTop = from + distance * easeBetween(t, 0, 1);
+    drawFold();
+    chart.frame = t < 1 ? requestAnimationFrame(step) : 0;
+    if (t === 1) chart.origin = target;
+  }
+  chart.frame = requestAnimationFrame(step);
+}
+
+function queueFoldSnap(chart, delay) {
+  if (chart.frame || chart.touching) return;
+  if (chart.timer) clearTimeout(chart.timer);
+  const y = scroller.scrollTop;
+  if (y <= chart.start + snapTolerance || y >= chart.start + chart.travel - snapTolerance) {
+    chart.origin = y;
+    chart.timer = 0;
+    return;
+  }
+  chart.timer = setTimeout(() => snapFold(chart), delay);
+}
 
 function drawFold() {
   if (!chartMotion) return;
   const chart = chartMotion;
-  const fraction = (scroller.scrollTop - chart.start) / chart.travel;
-  const progress = reduced.matches ? Number(fraction >= .5) : Math.min(1, Math.max(0, fraction));
+  const offset = scroller.scrollTop - chart.start;
+  const progress = reduced.matches ? Number(offset >= chart.travel / 2)
+    : offset <= snapTolerance ? 0 : offset >= chart.travel - snapTolerance ? 1 : offset / chart.travel;
+  // Над диаграммой может быть уведомление об обновлении.
+  if (progress === 0) chart.layer.style.transform = `translateY(${chart.gap - scroller.scrollTop}px)`;
   if (progress === chart.progress) return;
   chart.progress = progress;
 
-  const open = easeBetween(progress, .05, .68);
-  const blend = easeBetween(progress, .02, .16);
-  const pin = easeBetween(progress, .68, 1);
+  const open = easeBetween(progress, .14, .78);
+  const blend = easeBetween(progress, 0, .24);
   const follow = progress * chart.travel / 2;
-  // Между линией и периодом оставляем место для значков.
-  // Прямой участок пути в координатах viewBox проходит на высоте 34 из 100.
-  const movingTop = chart.gap - scroller.scrollTop + follow;
-  const fixedTop = (chart.flights ? 24 : 16) - .34 * chart.size;
-  chart.header.style.setProperty('--pinned', easeBetween(progress, .46, .78));
-  chart.dial.style.opacity = 1 - easeBetween(progress, .05, .58);
-  chart.ring.style.opacity = 1 - blend;
-  chart.near.style.opacity = blend ? `calc(var(--bloom) * ${1 - blend})` : '';
-  chart.dial.style.transform = `translateY(${follow}px)`;
+  // Вершина дуги в viewBox движется с 10 до 34. Компенсируем это
+  // смещение, чтобы дуга по пути к шапке не ныряла обратно вниз.
+  const lineY = chart.flights ? 24 : 16;
+  const lift = (chart.gap - chart.start + .1 * chart.size - lineY) * (1 - (1 - progress) ** 3);
+  const dialTop = chart.gap - chart.start - lift;
+  chart.header.style.setProperty('--pinned', easeBetween(progress, .42, .92));
+  chart.ambient.style.setProperty('--light', 1 - easeBetween(progress, .06, .84));
+  // Перекрываем контуры, чтобы в середине смены слоёв не падала яркость.
+  chart.ring.style.opacity = 1 - blend ** 2;
+  chart.near.style.opacity = `calc(var(--bloom) * ${1 - easeBetween(progress, 0, .43)})`;
+  chart.dial.style.transform = `translateY(${progress * chart.travel - lift}px)`;
   chart.center.style.transform = `translateY(${follow}px) scale(${1 - .22 * open})`;
-  chart.svg.style.opacity = blend;
-  chart.layer.style.transform = `translateY(${movingTop * (1 - pin) + fixedTop * pin}px)`;
+  chart.svg.style.opacity = 1 - (1 - blend) ** 2;
+  if (progress > 0) chart.layer.style.transform = `translateY(${dialTop - .24 * chart.size * open}px)`;
   if (chart.flights) {
     chart.flights.classList.toggle('along-line', progress >= .65);
     chart.flights.style.opacity = 1 - easeBetween(progress, .04, .42) + easeBetween(progress, .72, 1);
   }
-  chart.aura.style.opacity = easeBetween(progress, .28, .72);
+  chart.aura.style.opacity = easeBetween(progress, .12, .82);
   chart.svg.setAttribute('stroke-width', 4.5 - 3 * open);
   if (blend > 0) chart.path.setAttribute('d', unfoldPath(open));
 }
@@ -360,6 +410,7 @@ function drawFold() {
 function measureFold() {
   if (!chartMotion) return;
   const chart = chartMotion;
+  const oldEnd = chart.travel ? chart.start + chart.travel : null;
   const header = chart.header.offsetHeight;
   const rect = chart.orb.getBoundingClientRect();
   chart.size = rect.width;
@@ -367,17 +418,26 @@ function measureFold() {
   chart.layer.style.left = `${rect.left - chart.header.getBoundingClientRect().left}px`;
   chart.gap = chart.area.offsetTop - header;
   chart.start = Math.max(0, chart.gap - parseFloat(getComputedStyle(chart.area).marginTop));
-  chart.travel = Math.max(1, chart.size - 96);
+  chart.travel = Math.max(1, Math.round(chart.size - 96));
   // Даже с одним кошельком оставляем ход ровно на сворачивание кольца.
   chart.main.style.minHeight = mobileHome.matches
     ? `${scroller.clientHeight - header + chart.start + chart.travel}px` : '';
+  if (!mobileHome.matches) {
+    const available = scroller.scrollHeight - scroller.clientHeight - chart.start;
+    chart.travel = Math.min(chart.travel, Math.max(1, available));
+  }
   chart.progress = null;
   drawFold();
+  if (oldEnd !== chart.start + chart.travel) {
+    stopFoldSnap(chart);
+    queueFoldSnap(chart, 110);
+  }
 }
 
 const foldObserver = new ResizeObserver(measureFold);
 function bindFold() {
   foldObserver.disconnect();
+  if (chartMotion) stopFoldSnap(chartMotion);
   chartMotion = null;
   const header = $('#pbar');
   header.style.removeProperty('--pinned');
@@ -386,8 +446,9 @@ function bindFold() {
     return;
   }
   chartMotion = {
+    origin: scroller.scrollTop, touching: false, timer: 0, frame: 0,
     main: $('#main'), area: $('.chart-area'), orb: $('.orb'), center: $('.orb .center'),
-    ring: $('.ring'), near: $('.halo:not(.diffuse)'),
+    ring: $('.ring'), ambient: $('.ambient'), near: $('.halo:not(.diffuse)'),
     layer: $('.fold-layer'), flights: $('.flights'),
     header, dial: $('.dial'), svg: $('.unfold'), aura: $('.unfold .aura'), path: $('#arc'),
   };
@@ -398,7 +459,39 @@ function bindFold() {
   foldObserver.observe(chartMotion.orb);
 }
 
-scroller.addEventListener('scroll', drawFold, { passive: true });
+scroller.addEventListener('scroll', () => {
+  const chart = chartMotion;
+  if (!chart || chart.frame) return;
+  drawFold();
+  queueFoldSnap(chart, 110);
+}, { passive: true });
+
+// Пока палец на экране, кольцо следует за ним. После отпускания каждый
+// кадр инерции переносит доводку, в том числе в браузерах без scrollend.
+scroller.addEventListener('touchstart', () => {
+  if (!chartMotion) return;
+  stopFoldSnap(chartMotion);
+  chartMotion.origin = scroller.scrollTop;
+  chartMotion.touching = true;
+  chartMotion.wheel = false;
+}, { passive: true });
+function releaseFold(e) {
+  if (!chartMotion || e.touches.length) return;
+  chartMotion.touching = false;
+  queueFoldSnap(chartMotion, 55);
+}
+scroller.addEventListener('touchend', releaseFold, { passive: true });
+scroller.addEventListener('touchcancel', releaseFold, { passive: true });
+scroller.addEventListener('scrollend', () => {
+  if (chartMotion?.timer && !chartMotion.wheel) snapFold(chartMotion);
+});
+scroller.addEventListener('wheel', () => {
+  if (!chartMotion) return;
+  if (!chartMotion.timer) chartMotion.origin = scroller.scrollTop;
+  stopFoldSnap(chartMotion);
+  chartMotion.wheel = true;
+  queueFoldSnap(chartMotion, 110);
+}, { passive: true });
 reduced.addEventListener('change', () => { if (S.tab === 'home') render(); });
 
 function foldLayer(segs, exp, flat = false) {
@@ -412,8 +505,10 @@ function donut(segs, exp, net) {
   const gradient = ringGradient(segs, exp);
   return `<div class="orb" ${gradient ? `style="--spectrum:${gradient}"` : ''}>
     <div class="dial" role="img" aria-label="${esc(label)}">
-      <div class="halo"></div>
-      <div class="halo diffuse"></div>
+      <div class="ambient">
+        <div class="halo"></div>
+        <div class="halo diffuse"></div>
+      </div>
       <div class="ring"></div>
     </div>
     ${foldLayer(segs, exp)}

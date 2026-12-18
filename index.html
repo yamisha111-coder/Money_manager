@@ -110,11 +110,12 @@ button { cursor: pointer; }
   width: 100%;
   aspect-ratio: 1; position: relative; display: grid; place-items: center;
 }
-.dial, .halo, .halo::before, .ring {
+.dial, .ambient, .halo, .halo::before, .ring {
   position: absolute; inset: 0; border-radius: 50%; pointer-events: none;
 }
 /* Продолжение верхней половины того же градиента до края экрана. */
-.dial::before {
+.ambient { opacity: var(--light, 0); }
+.ambient::before {
   content: ""; position: absolute; pointer-events: none;
   bottom: 50%; left: 50%; transform: translateX(-50%);
   width: 145vw; height: calc(50% + 320px + env(safe-area-inset-top));
@@ -162,6 +163,7 @@ button { cursor: pointer; }
 }
 .flights.along-line .ic { width: clamp(11px, 4.5cqw, 14px); transform: none; }
 @media (prefers-reduced-motion: no-preference) {
+  .ambient { transition: opacity .32s ease-out; }
   .flights .ic { animation: float-out var(--cycle) ease-in-out var(--delay) infinite; }
   .flights.along-line .ic { animation-name: float-up; }
   @keyframes float-up {
