@@ -13,31 +13,8 @@ const MONTHS_DAT = ['январю', 'февралю', 'марту', 'апрел�
 const MONTHS_PREP = ['январе', 'феврале', 'марте', 'апреле', 'мае', 'июне', 'июле', 'августе', 'сентябре', 'октябре', 'ноябре', 'декабре'];
 const MONTHS_SHORT = ['янв', 'фев', 'мар', 'апр', 'май', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
 const WD = ['вс', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'];
-// Цвета категорий: 13 оттенков по кругу с одинаковой светлотой и насыщенностью (OKLCH)
-// и нейтральный серый. Поэтому сектора кольца весят одинаково и не спорят друг с другом.
-const PALETTE = ['#DF695C', '#E8894A', '#EDB345', '#ADB33C', '#68B460', '#42B389', '#43B2AC', '#26A2BF', '#398AD6', '#6875D8', '#9B6BCE', '#C265B0', '#D5607B', '#7F8793'];
-const GREY = PALETTE[13];
-// Любой старый или импортированный цвет приводим к ближайшему по оттенку цвету палитры.
-const lin = v => ((v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
-function oklab(hex) {
-  const n = parseInt(hex.slice(1), 16), r = lin((n >> 16) & 255), g = lin((n >> 8) & 255), b = lin(n & 255);
-  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b), m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b), s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
-  return [0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s, 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s];
-}
-const HUES = PALETTE.slice(0, 13).map(h => { const [, a, b] = oklab(h); return Math.atan2(b, a); });
-const toneCache = new Map();
-function homeColor(color) {
-  const hex = String(color || '').toUpperCase();
-  if (PALETTE.includes(hex)) return hex;
-  if (!/^#[\dA-F]{6}$/.test(hex)) return GREY;
-  if (!toneCache.has(hex)) {
-    const [, a, b] = oklab(hex), h = Math.atan2(b, a);
-    let best = GREY, gap = Infinity;
-    if (Math.hypot(a, b) >= 0.035) HUES.forEach((t, i) => { const d = Math.abs(Math.atan2(Math.sin(h - t), Math.cos(h - t))); if (d < gap) { gap = d; best = PALETTE[i]; } });
-    toneCache.set(hex, best);
-  }
-  return toneCache.get(hex);
-}
+// Цвета категорий: по мотивам рублёвых купюр. Белый значок читается на каждом.
+const PALETTE = ['#3F7F47', '#B83E26', '#33649F', '#87663F', '#566F80', '#A23F6E', '#6E4F9A', '#946B19', '#286F76', '#7A5E2E', '#25704A', '#357A7A', '#B4561F', '#60636F'];
 const CURRENCIES = ['₽', '$', '€', '₸', 'Br'];
 const KINDS = { week: 'Неделя', month: 'Месяц', year: 'Год', all: 'Всё' };
 const WALLET_ICONS = ['credit-card', 'banknote', 'wallet', 'piggy-bank', 'trending-up', 'chart-line', 'landmark', 'coins', 'bitcoin', 'briefcase', 'house', 'gem'];
@@ -57,25 +34,34 @@ const GUESS = [['фастфуд', 'hamburger'], ['бургер', 'hamburger'], [
 // Ключ ищется в начале слова: «соседа» не должно попасть в «еда».
 const guessIcon = (name, fallback) => { const words = String(name).toLowerCase().split(/[^a-zа-яё0-9]+/); const hit = GUESS.find(([k]) => words.some(w => w.startsWith(k))); return hit ? hit[1] : fallback; };
 
-const VERSION = 3;
+const VERSION = 4;
 const defaults = () => ({
   version: VERSION, currency: '₽', lastBackup: null, lastAcc: 'card', since: Date.now(),
-  accounts: [{ id: 'card', name: 'Карта', start: 0, icon: 'credit-card', color: PALETTE[8], inTotal: true },
-    { id: 'cash', name: 'Наличные', start: 0, icon: 'banknote', color: PALETTE[4], inTotal: true }],
+  accounts: [{ id: 'card', name: 'Карта', start: 0, icon: 'credit-card', color: PALETTE[2], inTotal: true },
+    { id: 'cash', name: 'Наличные', start: 0, icon: 'banknote', color: PALETTE[0], inTotal: true }],
   categories: [
-    ['food', 'Продукты', 4, 'shopping-cart'], ['cafe', 'Кафе и рестораны', 1, 'utensils-crossed'], ['transport', 'Транспорт', 8, 'bus'], ['home', 'Жильё и коммуналка', 10, 'house'],
-    ['phone', 'Связь и интернет', 7, 'wifi'], ['health', 'Здоровье', 12, 'heart-pulse'], ['clothes', 'Одежда', 9, 'shirt'], ['fun', 'Развлечения', 2, 'ticket'],
-    ['subs', 'Подписки', 6, 'repeat'], ['gifts', 'Подарки', 11, 'gift'], ['other', 'Другое', 13, 'circle-ellipsis'],
+    ['food', 'Продукты', 0, 'shopping-cart'], ['cafe', 'Кафе и рестораны', 1, 'utensils-crossed'], ['transport', 'Транспорт', 2, 'bus'], ['home', 'Жильё и коммуналка', 3, 'house'],
+    ['phone', 'Связь и интернет', 4, 'wifi'], ['health', 'Здоровье', 5, 'heart-pulse'], ['clothes', 'Одежда', 6, 'shirt'], ['fun', 'Развлечения', 7, 'ticket'],
+    ['subs', 'Подписки', 8, 'repeat'], ['gifts', 'Подарки', 9, 'gift'], ['other', 'Другое', 13, 'circle-ellipsis'],
   ].map(([id, name, c, icon]) => ({ id, name, type: 'expense', color: PALETTE[c], icon, hidden: false }))
-    .concat([['salary', 'Зарплата', 5, 'briefcase'], ['side', 'Подработка', 6, 'briefcase'], ['gift-in', 'Подарки', 11, 'gift'], ['cashback', 'Возвраты и кэшбэк', 2, 'coins'], ['other-in', 'Другое', 13, 'circle-ellipsis']]
+    .concat([['salary', 'Зарплата', 10, 'briefcase'], ['side', 'Подработка', 11, 'briefcase'], ['gift-in', 'Подарки', 7, 'gift'], ['cashback', 'Возвраты и кэшбэк', 12, 'coins'], ['other-in', 'Другое', 13, 'circle-ellipsis']]
       .map(([id, name, c, icon]) => ({ id, name, type: 'income', color: PALETTE[c], icon, hidden: false }))),
 });
-// Версия 1 получает значки и флаг «в общем остатке», версия 2 — цвета из новой палитры.
+// Версия 3 перекрасила категории и кошельки в другую палитру. Версия 4 возвращает
+// прежние цвета: импортированным категориям точно (id: было+стало), остальным по ближайшему тону.
+const V3_BACK = {'#DF695C': '#B83E26', '#E8894A': '#B4561F', '#EDB345': '#946B19', '#ADB33C': '#7A5E2E', '#68B460': '#3F7F47', '#42B389': '#25704A', '#43B2AC': '#357A7A', '#26A2BF': '#286F76', '#398AD6': '#33649F', '#6875D8': '#33649F', '#9B6BCE': '#6E4F9A', '#C265B0': '#A23F6E', '#D5607B': '#A23F6E', '#7F8793': '#60636F'};
+const V3_CATS = {'0fcef989-8337-437a-8cd3-a292d221f5a3':'3776B0398AD6','abd67bd3-38de-4e4c-a759-932df3d772c4':'C73F68D5607B','other_income':'51803968B460','4ef963ee-1d19-491d-b740-ef6f114bb9b9':'89752BEDB345','bcc63817-51c2-4dfd-8e08-b2c3ad9a16bc':'8565A59B6BCE','7db6b78d-0439-4f6c-9c9e-d11c8cd600ae':'5C7192398AD6','DefaultPercents':'51803968B460','DefaultPresent':'C73F68D5607B','DefaultSalary':'3776B0398AD6','06995669-ce29-4532-ac4c-7f65cb2b5bb6':'89752BEDB345','0db097e1-88b6-41f6-82cd-267a7d546669':'267A9B26A2BF','85ef7e36-30af-4968-9367-e9023eb1a96e':'BB5C09E8894A','ab06bce2-ae6b-4dfe-916b-c9f89c1666d2':'4B01FF6875D8','0ff25ca7-07cd-4ccc-bd2f-e80f0ba87978':'17815442B389','9846333e-12c1-4f6e-950d-ffea534bf24c':'5E791FADB33C','c0fbbc0a-f105-49bd-97f8-65d9f1b92067':'51803968B460','a33f6ad7-26f9-4dd9-a307-2c4a50b56bdc':'7D5CD49B6BCE','DefaultHome':'3776B0398AD6','other_expense':'D43737DF695C','5289e420-fbe8-4496-a228-b0caacbe8ff9':'8565A59B6BCE','DefaultHealth':'D43737DF695C','9c868315-ef34-46b5-a510-505f3c82afe8':'5C7192398AD6','f087238f-adbb-43bd-9aec-97af75dd22dc':'467692398AD6','DefaultEducation':'C73F68D5607B','f4ba6202-05e5-44da-bb11-c3fa0dbf185b':'3776B0398AD6','DefaultTransport':'3776B0398AD6','DefaultSport':'51803968B460','DefaultFamily':'D43737DF695C','DefaultProducts':'43807C43B2AC','DefaultPresents':'65765C68B460','DefaultCafe':'89752BEDB345','DefaultLeisure':'51803968B460','7aaffc99-31f8-4557-bb24-74c4575b8395':'267A9B26A2BF','392587e1-5266-4e51-bcae-b6299dcd6643':'CC0101DF695C','3590fffb-764d-42a3-9f1a-ed59be2cd6f5':'517B3E68B460','958ae5ee-818a-4a01-b24b-cebe77fa57a2':'517B3E68B460','0523ec6b-dda9-4baa-a64a-636fbd80c510':'7D5CD49B6BCE','c61c0a74-76ae-47d9-8146-aeb596b5a2d4':'C73F68D5607B','b26c6c66-000b-46db-858b-5071060e85b2':'89752BEDB345','3e96c89e-fe6c-4f20-9139-002bf474f45f':'517B3E68B460','0c766850-a13c-4ba3-9360-f0636ad9e3e4':'7D5CD49B6BCE','7d0a3028-5922-4f57-9414-300a2e6ffddc':'CC0101DF695C'};
+function undoV3(x) {
+  const hit = V3_CATS[x.id];
+  if (hit && x.color === '#' + hit.slice(6)) x.color = '#' + hit.slice(0, 6);
+  else if (V3_BACK[x.color]) x.color = V3_BACK[x.color];
+}
+// Данные версии 1 получают значки, цвета кошельков и флаг «в общей сумме».
 function migrate(m) {
   m.accounts = (m.accounts && m.accounts.length ? m.accounts : defaults().accounts)
-    .map((a, i) => ({ icon: guessIcon(a.name, 'wallet'), color: PALETTE[[8, 4, 10, 6, 1, 12][i % 6]], inTotal: true, start: 0, ...a }));
+    .map((a, i) => ({ icon: guessIcon(a.name, 'wallet'), color: PALETTE[[2, 0, 8, 6, 4, 12][i % 6]], inTotal: true, start: 0, ...a }));
   m.categories = (m.categories || []).map(c => ({ icon: guessIcon(c.name, c.type === 'income' ? 'banknote' : 'tag'), hidden: false, ...c }));
-  if ((m.version || 1) < 3) [...m.accounts, ...m.categories].forEach(x => { x.color = homeColor(x.color); });
+  if (m.version === 3) [...m.accounts, ...m.categories].forEach(undoV3);
   m.version = VERSION;
   return m;
 }
@@ -132,13 +118,6 @@ function prevRange(p) {
   if (!isNow(p)) return [pa, pb];
   const cut = addDays(pa, daysBetween(a, today()));
   return [pa, cut < pb ? cut : pb];
-}
-// «1–18 ноября», «28 октября – 3 ноября» или «1 ноября».
-function spanText([a, b]) {
-  const x = D(a), y = D(b), yr = d => (d.getFullYear() === new Date().getFullYear() ? '' : ' ' + d.getFullYear());
-  if (a === b) return `${x.getDate()} ${MONTHS_GEN[x.getMonth()]}${yr(x)}`;
-  if (x.getMonth() === y.getMonth() && x.getFullYear() === y.getFullYear()) return `${x.getDate()}–${y.getDate()} ${MONTHS_GEN[y.getMonth()]}${yr(y)}`;
-  return `${x.getDate()} ${MONTHS_GEN[x.getMonth()]}${x.getFullYear() === y.getFullYear() ? '' : yr(x)} – ${y.getDate()} ${MONTHS_GEN[y.getMonth()]}${yr(y)}`;
 }
 const prevName = p => (p.kind === 'week' ? 'прошлой неделе' : p.kind === 'month' ? MONTHS_DAT[mIdx(shiftP(p, -1).anchor)] : (+p.anchor.slice(0, 4) - 1) + ' году');
 
@@ -243,35 +222,61 @@ function segments(list) {
   if (rest) top.push({ color: '#8A938F', value: rest, name: 'Остальное', icon: 'circle-ellipsis' });
   return top;
 }
-// Сектора кольца: ровные цвета и тонкие зазоры. У узких долей зазор меньше, чтобы они не пропали.
+// Общие оттенки категорий и кошельков на всех вкладках.
+const HOME_COLORS = [
+  '#37CE99', '#FF8063', '#629CFB', '#D39A67', '#86ACC5', '#F27EB4', '#AF8BFF',
+  '#F5BD51', '#34C4CC', '#C6A663', '#4EBA77', '#65D5C2', '#FF994F', '#939CAF',
+];
+function homeColor(color) {
+  return HOME_COLORS[PALETTE.indexOf(color)] || (/^#[\da-f]{6}$/i.test(color) ? color : '#939CAF');
+}
+
 function ringGradient(segs, total) {
   if (!total) return '';
-  if (segs.length === 1) return `conic-gradient(${homeColor(segs[0].color)} 0 360deg)`;
+  if (segs.length === 1) {
+    const color = homeColor(segs[0].color);
+    return `conic-gradient(${color}, color-mix(in srgb, ${color} 62%, white), ${color})`;
+  }
+
+  // У узких секторов уменьшаем зазор, чтобы даже мелкие траты оставались видны.
   const stops = [];
   let offset = 0;
   for (const seg of segs) {
-    const angle = 360 * seg.value / total, gap = Math.min(1.2, angle / 5), color = homeColor(seg.color);
+    const angle = 360 * seg.value / total;
+    const gap = Math.min(1.15, angle / 5);
+    const color = homeColor(seg.color);
     const start = offset + gap, end = offset + angle - gap;
-    stops.push(`transparent ${start.toFixed(2)}deg`, `${color} ${start.toFixed(2)}deg ${end.toFixed(2)}deg`, `transparent ${end.toFixed(2)}deg`);
+    stops.push(`transparent ${start}deg`, `${color} ${start}deg`,
+      `color-mix(in srgb, ${color} 68%, white) ${end}deg`, `transparent ${end}deg`);
     offset += angle;
   }
   return `conic-gradient(${stops.join(', ')})`;
 }
 
-// По одному значку у каждой заметной доли (от 5%), напротив середины её сектора.
-// Значок — подпись сектора, а не украшение, поэтому он не повторяется и не летает.
+// Значки расходятся от своих секторов. Оставляем промежуток даже у узких долей.
 function expenseFlights(segs, total, flat) {
   if (!total) return '';
   const icons = [];
-  let offset = 0, last = -99;
+  let offset = 0, first, last;
   for (const seg of segs) {
-    const sweep = 360 * seg.value / total, angle = offset + sweep / 2;
+    const sweep = 360 * seg.value / total;
+    const count = Math.max(1, Math.round(sweep / 45));
+    for (let i = 0; i < count; i++) {
+      const angle = offset + sweep * (i + .5) / count;
+      if (icons.length && (angle - last < 24 || first + 360 - angle < 24)) continue;
+      first ??= angle;
+      last = angle;
+      // По бокам больше места для полёта, сверху и снизу находятся кнопки.
+      const rad = angle * Math.PI / 180;
+      const reach = 51 + 6 * Math.sin(rad) ** 2 + 5 * Math.sin(2 * rad) ** 2;
+      const n = icons.length;
+      // Линия идёт от 3 до 97 в viewBox и раскрывается из нижней точки.
+      const along = 3 + 94 * ((angle + 180) % 360) / 360;
+      const style = `--angle:${angle.toFixed(2)}deg;--reach:${reach.toFixed(2)}cqw;--along:${along.toFixed(2)}%;--tone:${homeColor(seg.color)};
+        --drift:${n % 2 ? -1 : 1};--cycle:${6 + (n * 2) % 5}s;--delay:-${(n * 2.7 + 1.8).toFixed(1)}s`;
+      icons.push(`<span style="${style}">${ico(seg.icon, 17, 1.9)}</span>`);
+    }
     offset += sweep;
-    if (sweep < 18 || angle - last < 22 || icons.length >= 7) continue;
-    last = angle;
-    // Линия идёт от 3 до 97 в viewBox и раскрывается из нижней точки.
-    const along = 3 + 94 * ((angle + 180) % 360) / 360;
-    icons.push(`<span style="--angle:${angle.toFixed(2)}deg;--reach:56cqw;--along:${along.toFixed(2)}%;--tone:${homeColor(seg.color)}">${ico(seg.icon, 17, 1.9)}</span>`);
   }
   return `<div class="flights${flat ? ' along-line' : ''}" aria-hidden="true">${icons.join('')}</div>`;
 }
@@ -299,7 +304,12 @@ function unfoldChart(segs, total, flat) {
       <filter id="lineGlow" filterUnits="userSpaceOnUse" x="-45" y="-100" width="190" height="260" color-interpolation-filters="sRGB">
         <feGaussianBlur stdDeviation="8 20"/>
       </filter>
-      <g id="arcColors">${colors || '<use href="#arc" style="stroke:var(--track)"/>'}</g>
+      <linearGradient id="idleArc" gradientUnits="userSpaceOnUse" x1="3" x2="97">
+        <stop stop-color="#55DFBC"/><stop offset=".28" stop-color="#63BCFF"/>
+        <stop offset=".52" stop-color="#9184FF"/><stop offset=".78" stop-color="#51D5ED"/>
+        <stop offset="1" stop-color="#55DFBC"/>
+      </linearGradient>
+      <g id="arcColors">${colors || '<use href="#arc" stroke="url(#idleArc)"/>'}</g>
     </defs>
     <use class="aura" href="#arcColors"/>
     <use class="shine" href="#arcColors"/>
@@ -331,6 +341,11 @@ const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 const scroller = $('#app');
 const mobileHome = matchMedia('(max-width: 859px)');
 let chartMotion = null;
+// Яркость подсветки при последнем кадре сворачивания: новая разметка начинает с неё, без вспышки.
+let foldLight = null;
+// Анимации кольца идут от общего часа страницы. После перерисовки (запись, смена периода)
+// иконки и блики продолжают движение с того же места, а не начинают заново.
+const motionClock = () => `--clock:-${(performance.now() / 1000).toFixed(2)}s`;
 // После округления браузером scrollTop может не попасть в целый CSS-пиксель.
 const snapTolerance = .75;
 
@@ -398,7 +413,8 @@ function drawFold() {
   const lift = (chart.gap - chart.start + .1 * chart.size - lineY) * (1 - (1 - progress) ** 3);
   const dialTop = chart.gap - chart.start - lift;
   chart.header.style.setProperty('--pinned', easeBetween(progress, .42, .92));
-  chart.ambient.style.setProperty('--light', 1 - easeBetween(progress, .06, .84));
+  foldLight = 1 - easeBetween(progress, .06, .84);
+  chart.ambient.style.setProperty('--light', foldLight);
   // Перекрываем контуры, чтобы в середине смены слоёв не падала яркость.
   chart.ring.style.opacity = 1 - blend ** 2;
   chart.near.style.opacity = `calc(var(--bloom) * ${1 - easeBetween(progress, 0, .43)})`;
@@ -503,7 +519,7 @@ scroller.addEventListener('wheel', () => {
 reduced.addEventListener('change', () => { if (S.tab === 'home') render(); });
 
 function foldLayer(segs, exp, flat = false) {
-  return `<div class="fold-layer">${unfoldChart(segs, exp, flat)}${expenseFlights(segs, exp, flat)}</div>`;
+  return `<div class="fold-layer" style="${motionClock()}">${unfoldChart(segs, exp, flat)}${expenseFlights(segs, exp, flat)}</div>`;
 }
 
 function donut(segs, exp, net) {
@@ -511,9 +527,9 @@ function donut(segs, exp, net) {
     ? 'Расходы по категориям: ' + segs.map(s => `${s.name} ${share(s.value, exp)}%`).join(', ')
     : 'Расходов за период нет';
   const gradient = ringGradient(segs, exp);
-  return `<div class="orb" ${gradient ? `style="--spectrum:${gradient}"` : ''}>
+  return `<div class="orb" style="${motionClock()}${gradient ? `;--spectrum:${gradient}` : ''}">
     <div class="dial" role="img" aria-label="${esc(label)}">
-      <div class="ambient">
+      <div class="ambient"${foldLight === null ? '' : ` style="--light:${foldLight}"`}>
         <div class="halo"></div>
         <div class="halo diffuse"></div>
       </div>
@@ -614,24 +630,28 @@ function renderOps({ list, inc, exp }) {
 }
 
 // ---------- аналитика
-// groups: [[v1, v2?], ...]; keys: цвет каждой серии; avg: пунктир среднего (для одной серии).
-function bars(groups, labels, keys, avg = 0) {
+function bars(groups, labels, keys) {
+  // groups: [[v1, v2?], ...]; keys: colors per series
   const W = 320, H = 130, top = 6, base = H - 18, n = groups.length, cw = W / n, series = groups[0].length;
-  const max = Math.max(1, ...groups.flat()), bw = Math.max(2, Math.min(14, cw * (series > 1 ? 0.3 : 0.58)));
+  const max = Math.max(1, ...groups.flat()), bw = Math.max(2, Math.min(16, cw * (series > 1 ? 0.3 : 0.62)));
   const h = v => (v / max) * (base - top);
   const rects = groups.map((g, i) => g.map((v, j) => {
     const x = i * cw + cw / 2 + (series > 1 ? (j ? 1 : -bw - 1) : -bw / 2), hh = v > 0 ? Math.max(2, h(v)) : 0;
-    return hh ? `<rect x="${x.toFixed(1)}" y="${(base - hh).toFixed(1)}" width="${bw.toFixed(1)}" height="${hh.toFixed(1)}" rx="${Math.min(2, bw / 2)}" style="fill:${keys[j]}"/>` : '';
+    return hh ? `<rect x="${x.toFixed(1)}" y="${(base - hh).toFixed(1)}" width="${bw.toFixed(1)}" height="${hh.toFixed(1)}" rx="${Math.min(5, bw / 2, hh / 2)}" fill="url(#series-${j})"/>` : '';
   }).join('')).join('');
+  const gradients = keys.map((color, i) => `<linearGradient id="series-${i}" x2="0%" y2="100%">
+    <stop style="stop-color:${color}"/><stop offset="1" style="stop-color:${color}" stop-opacity=".48"/>
+  </linearGradient>`).join('');
   const every = n > 12 || String(labels[0]).length > 3 ? Math.ceil(n / 7) : 1;
   const text = labels.map((label, i) => {
     if (i !== n - 1 && (i % every || n - 1 - i < every / 2)) return '';
     const x = Math.min(W - 10, Math.max(10, (i + .5) * cw));
     return `<text x="${x.toFixed(1)}" y="${H - 4}" text-anchor="middle">${label}</text>`;
   }).join('');
-  const mean = avg > 0 ? `<path d="M0 ${(base - h(avg)).toFixed(1)}H${W}" style="stroke:var(--ink)" stroke-width="1" stroke-dasharray="4 4" opacity=".55"/>` : '';
   return `<svg class="chart" viewBox="0 0 ${W} ${H}" aria-hidden="true">
-    <path d="M0 ${base}H${W}" style="stroke:var(--line)"/>${rects}${mean}${text}
+    <defs>${gradients}</defs>
+    <path d="M0 ${top}H${W} M0 ${(top + base) / 2}H${W}" stroke="var(--line)" stroke-dasharray="3 5"/>
+    <path d="M0 ${base}H${W}" stroke="var(--line)"/>${rects}${text}
   </svg>`;
 }
 function renderStats({ list, inc, exp }) {
@@ -640,14 +660,14 @@ function renderStats({ list, inc, exp }) {
     <div class="result ${net < 0 ? 'neg' : ''}"><span>Итог ${pphrase(p)}</span>${amountLabel(net, true)}</div>
     ${amountCards(inc, exp, true)}
   </section>`;
-  const IE = ['var(--positive)', 'var(--ink)'];
+  const IE = ['var(--mint)', 'var(--blue)'];
   let dyn = '';
   if (p.kind === 'week' || p.kind === 'month') {
     const n = daysBetween(r[0], r[1]) + 1, vals = Array(n).fill(0);
     list.forEach(t => { if (t.type === 'expense') vals[daysBetween(r[0], t.date)] += t.amount; });
     const passed = isNow(p) ? daysBetween(r[0], today()) + 1 : n, avg = exp / passed;
     const labels = vals.map((_, i) => (p.kind === 'week' ? WD[D(addDays(r[0], i)).getDay()] : String(i + 1)));
-    dyn = exp ? `<section class="panel"><h2>Расходы по дням</h2><p class="muted">В среднем ${money(Math.round(avg / 100) * 100)} в день, пунктиром.</p>${bars(vals.map(v => [v]), labels, ['var(--ink)'], avg)}</section>` : '';
+    dyn = exp ? `<section class="panel"><h2>Расходы по дням</h2><p class="muted">В среднем ${money(Math.round(avg / 100) * 100)} в день.</p>${bars(vals.map(v => [v]), labels, ['var(--blue)'])}</section>` : '';
   } else {
     const rows = p.kind === 'year'
       ? Array.from({ length: 12 }, (_, i) => { const m = p.anchor.slice(0, 4) + '-' + pad(i + 1); return { key: m, name: cap1(MONTHS[i]), short: MONTHS_SHORT[i], l: list.filter(t => t.date.startsWith(m)) }; })
@@ -655,19 +675,19 @@ function renderStats({ list, inc, exp }) {
     const data = rows.map(x => ({ ...x, inc: sum(x.l, 'income'), exp: sum(x.l, 'expense') }));
     const shown = data.filter(x => x.inc || x.exp).reverse();
     dyn = `<section class="panel"><h2>${p.kind === 'year' ? 'По месяцам' : 'По годам'}</h2>${bars(data.map(x => [x.inc, x.exp]), data.map(x => x.short), IE)}
-      <div class="keys"><span><span class="dot" style="background:var(--positive)"></span>доходы</span><span><span class="dot" style="background:var(--ink)"></span>расходы</span></div>
+      <div class="keys"><span><span class="dot" style="background:var(--mint)"></span>доходы</span><span><span class="dot" style="background:var(--blue)"></span>расходы</span></div>
       <div style="margin-top:8px">${shown.map(x => `<button type="button" class="item" data-act="drill" data-v="${x.key}"><span class="what"><b>${x.name}</b><span>доходы ${money(x.inc)}</span><span>расходы ${money(x.exp)}</span></span><span class="sum ${x.inc - x.exp > 0 ? 'pos' : x.inc - x.exp < 0 ? 'neg' : ''}">${money(x.inc - x.exp, true)}</span>${ico('chevron-right', 18)}</button>`).join('') || '<p class="muted">Записей нет.</p>'}</div></section>`;
   }
   const t = S.anType, total = t === 'expense' ? exp : inc, rows = byCat(list, t), pr0 = prevRange(p), prev = new Map(byCat(inR(S.tx, pr0), t));
   const pr = prev.size ? pr0 : null; // в прошлом периоде записей нет: сравнивать не с чем
   const delta = (id, v) => { if (!pr) return ''; const q = prev.get(id) || 0; if (!q) return 'раньше не было'; const d = v - q; return Math.abs(d) < v * 0.01 ? 'без изменений' : `${money(d, true)} к ${prevName(p)}`; };
   const seg = `<div class="seg" role="group" aria-label="Что показать"><button type="button" data-act="antype" data-v="expense" aria-pressed="${t === 'expense'}">Расходы</button><button type="button" data-act="antype" data-v="income" aria-pressed="${t === 'income'}">Доходы</button></div>`;
-  const cmp = pr && isNow(p) && rows.length ? `<p class="muted comparison">Изменения считаются к тому же отрезку: ${spanText(pr)}.</p>` : '';
+  const cmp = pr && isNow(p) && rows.length ? `<p class="muted comparison">Сравнение за тот же период · ${pr[0] === pr[1] ? D(pr[0]).getDate() + ' ' + MONTHS_GEN[D(pr[0]).getMonth()] : `${D(pr[0]).getDate()} ${MONTHS_GEN[D(pr[0]).getMonth()]} – ${D(pr[1]).getDate()} ${MONTHS_GEN[D(pr[1]).getMonth()]}`}.</p>` : '';
   const catRows = rows.length ? rows.map(([id, v]) => {
     const c = cat(id), change = delta(id, v);
     return `<button type="button" class="item" data-act="category-ops" data-id="${esc(id)}" aria-haspopup="dialog">
       ${tintedIcon(c)}
-      <span class="what"><b>${esc(c.name)}</b><span>${share(v, total)}%${change ? ', ' + change : ''}</span>
+      <span class="what"><b>${esc(c.name)}</b><span>${share(v, total)}%${change ? ' · ' + change : ''}</span>
         <span class="bar"><i style="width:${total ? (v / total * 100).toFixed(2) : 0}%;background:${homeColor(c.color)}"></i></span>
       </span>
       <span class="sum">${money(v)}${ico('chevron-right', 16, 1.8)}</span>
