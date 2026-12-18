@@ -158,7 +158,7 @@ const db = {
     });
   },
 };
-const S = { tx: [], meta: null, period: { kind: 'month', anchor: '' }, tab: 'home', anType: 'expense', form: null, persisted: false, updateReady: null };
+const S = { focus: null, focusKey: '', ring: null, tx: [], meta: null, period: { kind: 'month', anchor: '' }, tab: 'home', anType: 'expense', form: null, persisted: false, updateReady: null };
 const saveMeta = () => db.put('meta', S.meta, 'meta');
 
 // ---------- выборки
@@ -190,7 +190,10 @@ function periodData() {
 
 function render() {
   document.documentElement.classList.toggle('home', S.tab === 'home');
+  const key = S.tab + S.period.kind + S.period.anchor;
+  if (key !== S.focusKey) { S.focus = null; S.focusKey = key; }
   const period = S.tab === 'settings' ? null : periodData();
+  setAccent(segments((period || periodData()).list));
   const header = $('#pbar');
   header.hidden = !period;
   header.innerHTML = period ? renderPbar(period) : '';
@@ -216,10 +219,10 @@ function segments(list) {
   const cats = byCat(list, 'expense');
   const top = cats.slice(0, 7).map(([id, value]) => {
     const { color, name, icon } = cat(id);
-    return { color, name, icon, value };
+    return { id, color, name, icon, value };
   });
   const rest = cats.slice(7).reduce((s, [, v]) => s + v, 0);
-  if (rest) top.push({ color: '#8A938F', value: rest, name: 'Остальное', icon: 'circle-ellipsis' });
+  if (rest) top.push({ id: 'rest', color: '#8A938F', value: rest, name: 'Остальное', icon: 'circle-ellipsis' });
   return top;
 }
 // Общие оттенки категорий и кошельков на всех вкладках.
@@ -231,7 +234,35 @@ function homeColor(color) {
   return HOME_COLORS[PALETTE.indexOf(color)] || (/^#[\da-f]{6}$/i.test(color) ? color : '#939CAF');
 }
 
-function ringGradient(segs, total) {
+// ---------- акцент: оттенок главной категории расходов периода
+// Цвет переводится в OKLCH, светлота задаётся своя для светлой и тёмной темы,
+// чтобы ссылки и кнопки читались при любом оттенке категории.
+const toLin = v => ((v /= 255) <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4);
+const toByte = v => Math.round(255 * (v <= .0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - .055));
+function oklch(hex) {
+  const [r, g, b] = [1, 3, 5].map(i => toLin(parseInt(hex.slice(i, i + 2), 16)));
+  const [l, m, q] = [.4122214708 * r + .5363325363 * g + .0514459929 * b, .2119034982 * r + .6806995451 * g + .1073969566 * b, .0883024619 * r + .2817188376 * g + .6299787005 * b].map(Math.cbrt);
+  const A = 1.9779984951 * l - 2.428592205 * m + .4505937099 * q, B = .0259040371 * l + .7827717662 * m - .808675766 * q;
+  return [.2104542553 * l + .793617785 * m - .0040720468 * q, Math.hypot(A, B), Math.atan2(B, A)];
+}
+function fromOklch(L, C, h) {
+  for (let c = C; c >= 0; c -= .005) {
+    const A = c * Math.cos(h), B = c * Math.sin(h);
+    const [l, m, q] = [L + .3963377774 * A + .2158037573 * B, L - .1055613458 * A - .0638541728 * B, L - .0894841775 * A - 1.291485548 * B].map(x => x ** 3);
+    const rgb = [4.0767416621 * l - 3.3077115913 * m + .2309699292 * q, -1.2684380046 * l + 2.6097574011 * m - .3413193965 * q, -.0041960863 * l - .7034186147 * m + 1.707614701 * q];
+    if (rgb.every(v => v >= -.0005 && v <= 1.0005)) return '#' + rgb.map(v => toByte(Math.min(1, Math.max(0, v))).toString(16).padStart(2, '0')).join('');
+  }
+  return null;
+}
+function setAccent(segs) {
+  const root = document.documentElement.style, lead = segs.find(x => x.id !== 'rest');
+  const [, c, h] = lead ? oklch(homeColor(lead.color)) : [0, 0, 0];
+  if (c < .035) { root.removeProperty('--accent-day'); root.removeProperty('--accent-night'); return; }
+  root.setProperty('--accent-day', fromOklch(.5, Math.min(Math.max(c, .09), .15), h));
+  root.setProperty('--accent-night', fromOklch(.8, Math.min(Math.max(c, .08), .12), h));
+}
+
+function ringGradient(segs, total, focus = null) {
   if (!total) return '';
   if (segs.length === 1) {
     const color = homeColor(segs[0].color);
@@ -244,40 +275,47 @@ function ringGradient(segs, total) {
   for (const seg of segs) {
     const angle = 360 * seg.value / total;
     const gap = Math.min(1.15, angle / 5);
-    const color = homeColor(seg.color);
+    // Выбранный сектор остаётся ярким, остальные уходят в цвет дорожки, без светлого конца.
+    const dim = focus && seg.id !== focus, color = dim ? `color-mix(in srgb, ${homeColor(seg.color)} 22%, var(--track))` : homeColor(seg.color);
     const start = offset + gap, end = offset + angle - gap;
     stops.push(`transparent ${start}deg`, `${color} ${start}deg`,
-      `color-mix(in srgb, ${color} 68%, white) ${end}deg`, `transparent ${end}deg`);
+      `${dim ? color : `color-mix(in srgb, ${color} 68%, white)`} ${end}deg`, `transparent ${end}deg`);
     offset += angle;
   }
   return `conic-gradient(${stops.join(', ')})`;
 }
 
 // Значки расходятся от своих секторов. Оставляем промежуток даже у узких долей.
-function expenseFlights(segs, total, flat) {
+function expenseFlights(segs, total, flat, focus = null) {
   if (!total) return '';
-  const icons = [];
-  let offset = 0, first, last;
+  const cands = [];
+  let offset = 0;
   for (const seg of segs) {
-    const sweep = 360 * seg.value / total;
-    const count = Math.max(1, Math.round(sweep / 45));
-    for (let i = 0; i < count; i++) {
-      const angle = offset + sweep * (i + .5) / count;
-      if (icons.length && (angle - last < 24 || first + 360 - angle < 24)) continue;
-      first ??= angle;
-      last = angle;
-      // По бокам больше места для полёта, сверху и снизу находятся кнопки.
-      const rad = angle * Math.PI / 180;
-      const reach = 51 + 6 * Math.sin(rad) ** 2 + 5 * Math.sin(2 * rad) ** 2;
-      const n = icons.length;
-      // Линия идёт от 3 до 97 в viewBox и раскрывается из нижней точки.
-      const along = 3 + 94 * ((angle + 180) % 360) / 360;
-      const style = `--angle:${angle.toFixed(2)}deg;--reach:${reach.toFixed(2)}cqw;--along:${along.toFixed(2)}%;--tone:${homeColor(seg.color)};
-        --drift:${n % 2 ? -1 : 1};--cycle:${6 + (n * 2) % 5}s;--delay:-${(n * 2.7 + 1.8).toFixed(1)}s`;
-      icons.push(`<span style="${style}">${ico(seg.icon, 17, 1.9)}</span>`);
-    }
+    const sweep = 360 * seg.value / total, on = !!focus && seg.id === focus;
+    const count = on ? Math.min(8, Math.max(3, Math.round(sweep / 22))) : Math.max(1, Math.round(sweep / 45));
+    for (let i = 0; i < count; i++) cands.push({ seg, on, share: seg.value / total, angle: offset + sweep * (i + .5) / count });
     offset += sweep;
   }
+  // Место вокруг кольца сначала получают выбранная категория и крупные доли.
+  const apart = (x, y) => { const d = Math.abs(x - y) % 360; return Math.min(d, 360 - d); };
+  const kept = [];
+  for (const c of cands.slice().sort((x, y) => y.on - x.on || y.share - x.share))
+    if (kept.every(k => apart(k.angle, c.angle) >= (k.on && c.on ? 18 : 24))) kept.push(c);
+  kept.sort((x, y) => x.angle - y.angle);
+  const icons = kept.map(({ seg, on, share, angle }, n) => {
+    // По бокам больше места для полёта, сверху и снизу находятся кнопки.
+    const rad = angle * Math.PI / 180;
+    const reach = 51 + 6 * Math.sin(rad) ** 2 + 5 * Math.sin(2 * rad) ** 2;
+    // Линия идёт от 3 до 97 в viewBox и раскрывается из нижней точки.
+    const along = 3 + 94 * ((angle + 180) % 360) / 360;
+    // Размер растёт с долей категории; мелкие доли вылетают реже.
+    const size = (.8 + .45 * Math.sqrt(share)).toFixed(2), rare = !on && share < .08;
+    const cycle = (6 + (n * 2) % 5) * (rare ? 1.8 : 1);
+    const style = `--angle:${angle.toFixed(2)}deg;--reach:${reach.toFixed(2)}cqw;--along:${along.toFixed(2)}%;--tone:${homeColor(seg.color)};--size:${size};
+      --drift:${n % 2 ? -1 : 1};--cycle:${cycle.toFixed(1)}s;--delay:-${(n * 2.7 + 1.8).toFixed(1)}s`;
+    const cls = [focus && !on ? 'dim' : '', rare ? 'rare' : ''].filter(Boolean).join(' ');
+    return `<span${cls ? ` class="${cls}"` : ''} style="${style}">${ico(seg.icon, 17, 1.9)}</span>`;
+  });
   return `<div class="flights${flat ? ' along-line' : ''}" aria-hidden="true">${icons.join('')}</div>`;
 }
 
@@ -519,16 +557,82 @@ scroller.addEventListener('wheel', () => {
 reduced.addEventListener('change', () => { if (S.tab === 'home') render(); });
 
 function foldLayer(segs, exp, flat = false) {
-  return `<div class="fold-layer" style="${motionClock()}">${unfoldChart(segs, exp, flat)}${expenseFlights(segs, exp, flat)}</div>`;
+  return `<div class="fold-layer" style="${motionClock()}">${unfoldChart(segs, exp, flat)}${expenseFlights(segs, exp, flat, flat ? null : S.focus)}</div>`;
 }
+
+// ---------- нажатие на кольцо: выбранная категория в центре, остальные гаснут
+const focusSeg = () => S.ring && S.ring.segs.find(x => x.id === S.focus);
+function ringCenter() {
+  const f = focusSeg();
+  return f ? `<span>${esc(f.name)}, ${share(f.value, S.ring.exp)}%</span>${amountLabel(f.value)}`
+    : `<span>Итог ${pphrase(S.period)}</span>${amountLabel(S.ring.net, true)}`;
+}
+function ringLabel(label) {
+  const f = focusSeg();
+  return f ? `${f.name}: ${money(f.value)}, ${share(f.value, S.ring.exp)}% расходов` : label;
+}
+// Угол считается от верха по часовой стрелке, как рисуется кольцо. Узким секторам
+// добавляем запас, чтобы в них можно было попасть пальцем.
+function segmentAt(angle) {
+  const { segs, exp } = S.ring;
+  let offset = 0, best = null, bestOut = Infinity;
+  for (const x of segs) {
+    const sweep = 360 * x.value / exp, mid = offset + sweep / 2;
+    const d = Math.min(Math.abs(angle - mid), 360 - Math.abs(angle - mid)), out = d - sweep / 2;
+    if (out <= Math.max(0, (14 - sweep) / 2) && out < bestOut) { best = x.id; bestOut = out; }
+    offset += sweep;
+  }
+  return best;
+}
+function ringTap(e, orb) {
+  if (!S.ring || !S.ring.exp || (chartMotion && chartMotion.progress > .02)) return;
+  const r = orb.getBoundingClientRect(), dx = e.clientX - r.left - r.width / 2, dy = e.clientY - r.top - r.height / 2;
+  const dist = Math.hypot(dx, dy) / (r.width / 2);
+  const id = dist >= .6 && dist <= 1.08 ? segmentAt((Math.atan2(dx, -dy) * 180 / Math.PI + 360) % 360) : null;
+  if (!id && !S.focus) return;
+  focusRing(id && id !== S.focus ? id : null);
+}
+function focusRing(id) {
+  S.focus = id;
+  const orb = $('.orb'), old = orb && orb.querySelector('.dial:not(.leaving)');
+  if (!old) return;
+  const { segs, exp, net } = S.ring;
+  // Новый слой кольца проявляется поверх старого, свечение меняет цвет плавно.
+  const next = old.cloneNode(true);
+  next.style.setProperty('--spectrum', ringGradient(segs, exp, id));
+  next.setAttribute('aria-label', ringLabel(old.getAttribute('aria-label')));
+  next.classList.add('entering');
+  old.after(next);
+  old.classList.add('leaving');
+  next.offsetWidth;
+  next.classList.remove('entering');
+  setTimeout(() => old.remove(), 450);
+  if (chartMotion) Object.assign(chartMotion, { dial: next, ring: next.querySelector('.ring'), ambient: next.querySelector('.ambient'), near: next.querySelector('.halo:not(.diffuse)') });
+  const center = orb.querySelector('.center');
+  center.classList.toggle('neg', !id && net < 0);
+  center.innerHTML = ringCenter();
+  if (!reduced.matches && center.animate) center.animate([{ opacity: .15, transform: getComputedStyle(center).transform === 'none' ? 'scale(.97)' : getComputedStyle(center).transform }, { opacity: 1 }], { duration: 260, easing: 'ease-out' });
+  const flights = chartMotion && chartMotion.flights;
+  if (flights) {
+    const box = document.createElement('div');
+    box.innerHTML = expenseFlights(segs, exp, flights.classList.contains('along-line'), id);
+    const fresh = box.firstElementChild;
+    fresh.style.opacity = flights.style.opacity;
+    flights.replaceWith(fresh);
+    chartMotion.flights = fresh;
+  }
+}
+
 
 function donut(segs, exp, net) {
   const label = segs.length
     ? 'Расходы по категориям: ' + segs.map(s => `${s.name} ${share(s.value, exp)}%`).join(', ')
     : 'Расходов за период нет';
-  const gradient = ringGradient(segs, exp);
+  if (!segs.some(x => x.id === S.focus)) S.focus = null;
+  S.ring = { segs, exp, net };
+  const gradient = ringGradient(segs, exp, S.focus);
   return `<div class="orb" style="${motionClock()}${gradient ? `;--spectrum:${gradient}` : ''}">
-    <div class="dial" role="img" aria-label="${esc(label)}">
+    <div class="dial" role="img" aria-label="${esc(ringLabel(label))}">
       <div class="ambient"${foldLight === null ? '' : ` style="--light:${foldLight}"`}>
         <div class="halo"></div>
         <div class="halo diffuse"></div>
@@ -536,10 +640,7 @@ function donut(segs, exp, net) {
       <div class="ring"></div>
     </div>
     ${foldLayer(segs, exp)}
-    <div class="center ${net < 0 ? 'neg' : ''}">
-      <span>Итог ${pphrase(S.period)}</span>
-      ${amountLabel(net, true)}
-    </div>
+    <div class="center ${!S.focus && net < 0 ? 'neg' : ''}">${ringCenter()}</div>
   </div>`;
 }
 
@@ -572,8 +673,14 @@ function amountCards(inc, exp, signed = false) {
   </div>`;
 }
 
+const plural = (n, one, few, many) => { const a = n % 10, b = n % 100; return a === 1 && b !== 11 ? one : a >= 2 && a <= 4 && (b < 12 || b > 14) ? few : many; };
+function dayWord(ms) {
+  const d = iso(new Date(ms));
+  return d === today() ? 'сегодня' : d === addDays(today(), -1) ? 'вчера' : `${D(d).getDate()} ${MONTHS_GEN[D(d).getMonth()]}`;
+}
 function renderHome({ list, inc, exp } = periodData()) {
-  const stale = S.tx.length >= 15 && Date.now() - (S.meta.lastBackup || S.meta.since || Date.now()) > 30 * 864e5;
+  const days = Math.floor((Date.now() - (S.meta.lastBackup || S.meta.since || Date.now())) / 864e5);
+  const loud = S.tx.length >= 15 && days > 7, quiet = S.tx.length >= 15 && !loud;
   return `<div id="view">
     ${S.updateReady ? `<div class="note"><span>Есть новая версия приложения.</span><button type="button" data-act="update">Обновить</button></div>` : ''}
     <div class="chart-area">${donut(segments(list), exp, inc - exp)}</div>
@@ -586,9 +693,10 @@ function renderHome({ list, inc, exp } = periodData()) {
           <button type="button" class="icon new-wallet" data-act="wallet" data-id="" aria-label="Новый кошелёк" title="Новый кошелёк">${ico('plus', 21)}</button>
         </div>
         ${S.meta.accounts.map(a => walletRow(a)).join('')}
+        ${quiet ? `<p class="backup-line">${S.meta.lastBackup ? 'Копия сохранена ' + dayWord(S.meta.lastBackup) : 'Копию ещё не сохраняли'}<button type="button" data-act="backup">Сохранить</button></p>` : ''}
       </section>
     </div>
-    ${!S.updateReady && stale ? `<div class="note warn"><span>Записи хранятся только на этом телефоне. ${S.meta.lastBackup ? 'Последней копии больше месяца.' : 'Копию ещё не сохраняли.'}</span><button type="button" data-act="backup">Сохранить копию</button></div>` : ''}
+    ${!S.updateReady && loud ? `<div class="note warn"><span>Записи хранятся только на этом телефоне. ${S.meta.lastBackup ? `Последняя копия ${days} ${plural(days, 'день', 'дня', 'дней')} назад.` : 'Копию ещё не сохраняли.'}</span><button type="button" data-act="backup">Сохранить копию</button></div>` : ''}
   </div>`;
 }
 
@@ -630,18 +738,23 @@ function renderOps({ list, inc, exp }) {
 }
 
 // ---------- аналитика
+// Столбики: число рисуется одним цветом серии, массив [[сумма, цвет], ...] складывается
+// снизу вверх в порядке кольца, с тем же зазором между частями, что и между секторами.
 function bars(groups, labels, keys) {
-  // groups: [[v1, v2?], ...]; keys: colors per series
   const W = 320, H = 130, top = 6, base = H - 18, n = groups.length, cw = W / n, series = groups[0].length;
-  const max = Math.max(1, ...groups.flat()), bw = Math.max(2, Math.min(16, cw * (series > 1 ? 0.3 : 0.62)));
+  const total = v => (Array.isArray(v) ? v.reduce((s, [x]) => s + x, 0) : v);
+  const max = Math.max(1, ...groups.flat().map(total)), bw = Math.max(2, Math.min(16, cw * (series > 1 ? 0.3 : 0.62)));
   const h = v => (v / max) * (base - top);
   const rects = groups.map((g, i) => g.map((v, j) => {
-    const x = i * cw + cw / 2 + (series > 1 ? (j ? 1 : -bw - 1) : -bw / 2), hh = v > 0 ? Math.max(2, h(v)) : 0;
-    return hh ? `<rect x="${x.toFixed(1)}" y="${(base - hh).toFixed(1)}" width="${bw.toFixed(1)}" height="${hh.toFixed(1)}" rx="${Math.min(5, bw / 2, hh / 2)}" fill="url(#series-${j})"/>` : '';
+    const x = (i * cw + cw / 2 + (series > 1 ? (j ? 1 : -bw - 1) : -bw / 2)).toFixed(1);
+    const parts = (Array.isArray(v) ? v : [[v, keys[j]]]).filter(([q]) => q > 0);
+    let y = base;
+    return parts.map(([q, color], k) => {
+      const last = k === parts.length - 1, hh = Math.max(last && k === 0 ? 2 : .8, h(q)), gap = last ? 0 : Math.min(1.2, hh / 3);
+      y -= hh;
+      return `<rect x="${x}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}" height="${(hh - gap).toFixed(1)}" rx="${Math.min(last ? 4 : 1.5, bw / 2, (hh - gap) / 2).toFixed(1)}" style="fill:${color}"/>`;
+    }).join('');
   }).join('')).join('');
-  const gradients = keys.map((color, i) => `<linearGradient id="series-${i}" x2="0%" y2="100%">
-    <stop style="stop-color:${color}"/><stop offset="1" style="stop-color:${color}" stop-opacity=".48"/>
-  </linearGradient>`).join('');
   const every = n > 12 || String(labels[0]).length > 3 ? Math.ceil(n / 7) : 1;
   const text = labels.map((label, i) => {
     if (i !== n - 1 && (i % every || n - 1 - i < every / 2)) return '';
@@ -649,10 +762,15 @@ function bars(groups, labels, keys) {
     return `<text x="${x.toFixed(1)}" y="${H - 4}" text-anchor="middle">${label}</text>`;
   }).join('');
   return `<svg class="chart" viewBox="0 0 ${W} ${H}" aria-hidden="true">
-    <defs>${gradients}</defs>
     <path d="M0 ${top}H${W} M0 ${(top + base) / 2}H${W}" stroke="var(--line)" stroke-dasharray="3 5"/>
     <path d="M0 ${base}H${W}" stroke="var(--line)"/>${rects}${text}
   </svg>`;
+}
+// Расходы списка, разложенные по категориям кольца: [[сумма, цвет], ...].
+function stack(list, segs) {
+  const ids = new Set(segs.map(x => x.id)), by = new Map();
+  for (const t of list) if (t.type === 'expense') { const k = ids.has(t.cat) ? t.cat : 'rest'; by.set(k, (by.get(k) || 0) + t.amount); }
+  return segs.map(x => [by.get(x.id) || 0, homeColor(x.color)]);
 }
 function renderStats({ list, inc, exp }) {
   const p = S.period, r = range(p), net = inc - exp;
@@ -663,19 +781,21 @@ function renderStats({ list, inc, exp }) {
   const IE = ['var(--mint)', 'var(--blue)'];
   let dyn = '';
   if (p.kind === 'week' || p.kind === 'month') {
-    const n = daysBetween(r[0], r[1]) + 1, vals = Array(n).fill(0);
-    list.forEach(t => { if (t.type === 'expense') vals[daysBetween(r[0], t.date)] += t.amount; });
+    const n = daysBetween(r[0], r[1]) + 1, days = Array.from({ length: n }, () => []), segs = segments(list);
+    list.forEach(t => days[daysBetween(r[0], t.date)].push(t));
+    const vals = days.map(l => [stack(l, segs)]);
     const passed = isNow(p) ? daysBetween(r[0], today()) + 1 : n, avg = exp / passed;
     const labels = vals.map((_, i) => (p.kind === 'week' ? WD[D(addDays(r[0], i)).getDay()] : String(i + 1)));
-    dyn = exp ? `<section class="panel"><h2>Расходы по дням</h2><p class="muted">В среднем ${money(Math.round(avg / 100) * 100)} в день.</p>${bars(vals.map(v => [v]), labels, ['var(--blue)'])}</section>` : '';
+    dyn = exp ? `<section class="panel"><h2>Расходы по дням</h2><p class="muted">В среднем ${money(Math.round(avg / 100) * 100)} в день.</p>${bars(vals, labels, [])}</section>` : '';
   } else {
     const rows = p.kind === 'year'
       ? Array.from({ length: 12 }, (_, i) => { const m = p.anchor.slice(0, 4) + '-' + pad(i + 1); return { key: m, name: cap1(MONTHS[i]), short: MONTHS_SHORT[i], l: list.filter(t => t.date.startsWith(m)) }; })
       : (() => { const y0 = +firstDate().slice(0, 4), y1 = +today().slice(0, 4); return Array.from({ length: y1 - y0 + 1 }, (_, i) => { const y = String(y0 + i); return { key: y, name: y, short: y, l: S.tx.filter(t => t.date.startsWith(y)) }; }); })();
     const data = rows.map(x => ({ ...x, inc: sum(x.l, 'income'), exp: sum(x.l, 'expense') }));
     const shown = data.filter(x => x.inc || x.exp).reverse();
-    dyn = `<section class="panel"><h2>${p.kind === 'year' ? 'По месяцам' : 'По годам'}</h2>${bars(data.map(x => [x.inc, x.exp]), data.map(x => x.short), IE)}
-      <div class="keys"><span><span class="dot" style="background:var(--mint)"></span>доходы</span><span><span class="dot" style="background:var(--blue)"></span>расходы</span></div>
+    const segs = segments(list), mix = segs.length ? `conic-gradient(${segs.map((x, i) => `${homeColor(x.color)} 0 ${((i + 1) / segs.length * 360).toFixed(0)}deg`).join(', ')})` : 'var(--track)';
+    dyn = `<section class="panel"><h2>${p.kind === 'year' ? 'По месяцам' : 'По годам'}</h2>${bars(data.map(x => [x.inc, stack(x.l, segs)]), data.map(x => x.short), IE)}
+      <div class="keys"><span><span class="dot" style="background:var(--mint)"></span>доходы</span><span><span class="dot" style="background:${mix}"></span>расходы по категориям</span></div>
       <div style="margin-top:8px">${shown.map(x => `<button type="button" class="item" data-act="drill" data-v="${x.key}"><span class="what"><b>${x.name}</b><span>доходы ${money(x.inc)}</span><span>расходы ${money(x.exp)}</span></span><span class="sum ${x.inc - x.exp > 0 ? 'pos' : x.inc - x.exp < 0 ? 'neg' : ''}">${money(x.inc - x.exp, true)}</span>${ico('chevron-right', 18)}</button>`).join('') || '<p class="muted">Записей нет.</p>'}</div></section>`;
   }
   const t = S.anType, total = t === 'expense' ? exp : inc, rows = byCat(list, t), pr0 = prevRange(p), prev = new Map(byCat(inR(S.tx, pr0), t));
@@ -939,6 +1059,8 @@ document.addEventListener('touchcancel', () => { sw = null; });
 document.addEventListener('click', async e => {
   const tab = e.target.closest('[data-tab]');
   if (tab) { S.tab = tab.dataset.tab; render(); $('#app').scrollTop = 0; return; }
+  const orb = e.target.closest('.orb');
+  if (orb && S.tab === 'home') { ringTap(e, orb); return; }
   const b = e.target.closest('[data-act]'); if (!b) return;
   const v = b.dataset.v, id = b.dataset.id;
   switch (b.dataset.act) {
