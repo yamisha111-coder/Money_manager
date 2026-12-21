@@ -617,10 +617,10 @@ function drawRing(chart, progress, open, shape) {
   sharp.globalCompositeOperation = 'destination-out'; sharp.strokeStyle = '#000';
   // Над растёкшейся линией мягкий край кольца сходит на нет.
   sharp.globalAlpha = easeBetween(open, .03, .16); sharp.fillStyle = '#000';
-  sharp.fillRect(box[0], top - size, box[1], size - .0075 * size);
+  if (depth) sharp.fillRect(box[0], top - size, box[1], size - .0075 * size);
   for (const { mid, part } of chart.gaps) {
-    const g = find(mid);
-    sharp.globalAlpha = g > left && g < right ? 1 : 1 - wash;
+    const g = find(mid), near = easeBetween(open, .03, .12) * (1 - easeBetween(point(g)[1] - seam, .02 * size, .14 * size));
+    sharp.globalAlpha = g > left && g < right ? 1 : (1 - wash) * (1 - near);
     sharp.lineWidth = part * mix(2 * Math.PI * chart.radius, 2 * chart.span, open);
     sharp.beginPath(); sharp.moveTo(...point(g, -Math.min(.05 * half, .6 * depth + .01 * size))); sharp.lineTo(...point(g, mix(.25, .03, thin) * half)); sharp.stroke();
   }
