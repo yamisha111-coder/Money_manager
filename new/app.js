@@ -436,7 +436,7 @@ function ringProfiles(size, bloom) {
   };
   const halo = blur(band, 7), shine = blur(line, .03 * size);
   return {
-    halo: glowBands(d => bloom * halo(d), -26, .21 * half + 24, 8),
+    halo: glowBands(d => bloom * halo(d), -26, .21 * half + 24, 16),
     shine: glowBands(d => .65 * shine(d), -.1 * size, .1 * size, 11),
     tail: glowBands(band, -.02 * half, .22 * half, 14),
   };
