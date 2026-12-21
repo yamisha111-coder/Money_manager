@@ -53,7 +53,7 @@ async function app(v, x, y, sc = SC, w = W, h = H, dark = DARK) {
   const inject = code => { const s = doc.createElement('script'); s.textContent = code; doc.body.append(s); s.remove(); };
   if (Q.has('dpr')) Object.defineProperty(win, 'devicePixelRatio', { get: () => +Q.get('dpr') });
   win.addEventListener('error', e => say(v + ' ERR ' + e.message + ' ' + e.lineno));
-  inject('window.T = { S, render: () => render(), draw: () => drawFold(), chart: () => chartMotion, stop: () => typeof stopFoldSnap === "function" && chartMotion && stopFoldSnap(chartMotion) }');
+  inject('window.T = { S, render: () => render(), draw: () => drawFold(), wave: w => typeof ripple === "function" && drawRing(chartMotion, 1, 1, foldShape(chartMotion, 1, w)), chart: () => chartMotion, stop: () => typeof stopFoldSnap === "function" && chartMotion && stopFoldSnap(chartMotion) }');
   for (let i = 0; i < 200 && !(win.T.S.tab && doc.querySelector('#view, .orb')); i++) await wait(25);
   await doc.fonts.ready; win.T.render(); await raf();
   return { f, win, doc, inject, sc: doc.querySelector('#app') };

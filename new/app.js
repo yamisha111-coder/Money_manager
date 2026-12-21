@@ -544,10 +544,7 @@ function drawRing(chart, progress, open, shape) {
   // Свечение и заливка капли переливаются плавно, чёткие границы остаются только на линии.
   const blendAll = soft => {
     const paint = soft.createLinearGradient(half - wide, 0, half + wide, 0);
-    paints.forEach(({ colors }, i) => {
-      const { low, high } = chart.pieces[i], k = Math.min(.06, (high - low) / 2);
-      paint.addColorStop(low + k, colors[0]); paint.addColorStop(high - k, colors[1]);
-    });
+    chart.glaze.forEach((color, i, all) => paint.addColorStop(i / (all.length - 1), color));
     return paint;
   };
   const columns = (c, y, height, alpha) => {
@@ -779,6 +776,15 @@ function measureFold() {
     if (x.from - before > 1e-5) chart.gaps.push({ mid, part: x.from - before });
   });
   chart.pieces[chart.pieces.length - 1].high = 1;
+  // Те же цвета линии, но размытые вдоль неё: для свечения и заливки капли.
+  chart.glaze = Array.from({ length: 25 }, (_, i) => {
+    const sum = [0, 0, 0]; let weight = 0;
+    for (const { low, high, line } of chart.pieces) {
+      const w = (high - low) * Math.exp(-((((low + high) / 2 - i / 24) / .06) ** 2)) + 1e-9;
+      weight += w; line[0].forEach((v, k) => { sum[k] += w * (v + line[1][k]) / 2; });
+    }
+    return cssRgb(sum.map(v => v / weight));
+  });
   // Строки суммы в центре кольца: их место нужно, чтобы кромка овала не зачёркивала цифры.
   const lines = [...chart.center.children], middle = chart.center.offsetHeight / 2;
   chart.textY = chart.size / 2;
