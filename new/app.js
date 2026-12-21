@@ -503,17 +503,20 @@ function drawRing(chart, progress, open, shape) {
     colors: [0, 1].map(i => cssRgb(blendRgb(ring[i], line[i], thin))),
   }));
   // Верхняя и нижняя половины овала красятся порознь: когда он почти плоский, они лежат рядом.
-  const seam = Math.max(y, top + .0075 * size + .5);
+  const seam = Math.max(y, top + .0075 * size + .5), flat = b < .05 * size, far = 3 * RING_PAD;
   const colour = (c, d, width) => {
     c.globalCompositeOperation = 'source-atop';
-    for (const [low, high, edge, height] of [[-1, .25, seam, size], [.75, 2, seam, size], [.25, .75, seam - 2 * size, 2 * size]]) {
+    for (const [low, high, edge, height] of [[-1, .25, seam - 1, size], [.75, 2, seam - 1, size], [.25, .75, seam - 2 * size, 2 * size]]) {
       c.save(); c.beginPath(); c.rect(-2 * RING_PAD, edge, size + 4 * RING_PAD, height); c.clip();
       for (const x of paints) {
-        const from = Math.max(x.from, low - .01), to = Math.min(x.to, high + .01);
+        const from = Math.max(x.from, low - (flat ? 0 : .01)), to = Math.min(x.to, high + (flat ? 0 : .01));
         if (from >= to) continue;
         const paint = c.createLinearGradient(...x.a, ...x.b);
         x.colors.forEach((color, i) => paint.addColorStop(i, color));
-        c.strokeStyle = paint; stroke(c, from, to, d, width);
+        if (flat) { // почти линия: цвет зависит только от места по горизонтали
+          const ends = [from, to].map(g => point(g)[0] + (g === .25 ? -far : g === .75 ? far : 0));
+          c.fillStyle = paint; c.fillRect(Math.min(...ends), edge, Math.abs(ends[1] - ends[0]), height);
+        } else { c.strokeStyle = paint; stroke(c, from, to, d, width); }
       }
       c.restore();
     }
@@ -531,7 +534,7 @@ function drawRing(chart, progress, open, shape) {
       const w = width * scale / 2, h = height * scale / 2, cy = middle + dy * scale, from = Math.max(seam, cy - h - 3), to = cy + h + 3;
       if (from >= to) continue;
       const side = c.createLinearGradient(size / 2 - w - blur, 0, size / 2 + w + blur, 0), k = blur / (2 * w + 2 * blur);
-      [[0, 0], [k, .7], [1 - k, .7], [1, 0]].forEach(([at, v]) => side.addColorStop(at, `rgba(0,0,0,${v})`));
+      [[0, 0], [k, .5], [1 - k, .5], [1, 0]].forEach(([at, v]) => side.addColorStop(at, `rgba(0,0,0,${v})`));
       c.fillStyle = side; c.fillRect(size / 2 - w - blur, from, 2 * (w + blur), to - from);
     }
   };
