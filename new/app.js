@@ -525,7 +525,8 @@ function drawRing(chart, p, shape, lights = crest(chart, p)) {
 
   if (!closed && turn < 1) soft.lineCap = 'round';
   bands(soft, glow.halo, 1 - .9 * easeBetween(p, .3, .95), mix(1, .5, thin));
-  bands(soft, glow.shine, easeBetween(p, .08, .5), 1);
+  const air = easeBetween(p, .12, .4) * (1 - easeBetween(p, .6, 1)); // у горизонта светится и воздух
+  bands(soft, glow.shine, easeBetween(p, .08, .5), 1 + .9 * air);
   soft.lineCap = 'butt';
   colour(soft, 0, .6 * size);
   light(soft, 1.2, .5);
@@ -659,6 +660,8 @@ function drawFold() {
     if (power > 0) for (const { el, s } of list.items) {
       const [x, y] = place(s), [x0, y0] = home(s);
       el.style.translate = `${(x - x0).toFixed(2)}px ${(y - y0).toFixed(2)}px`;
+      // Над плитками значки гаснут, чтобы не ложиться на цифры.
+      if (list === chart.rays) el.style.setProperty('--clear', (1 - easeBetween(y + .1 * chart.size * progress, chart.floor - progress * chart.travel - 70, chart.floor - progress * chart.travel - 34)).toFixed(3));
     }
   }
 }

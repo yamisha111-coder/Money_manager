@@ -152,9 +152,9 @@ button { cursor: pointer; }
 .flights span {
   position: absolute; left: 50%; top: 50%;
   transform: translate(-50%, -50%) rotate(var(--angle));
-  color: color-mix(in srgb, var(--tone) 60%, var(--ink));
+  color: color-mix(in srgb, var(--tone) 60%, var(--ink)); opacity: var(--clear, 1);
 }
-.flights span.dim { opacity: .22; }
+.flights span.dim { opacity: calc(.22 * var(--clear, 1)); }
 .flights .ic {
   width: calc(clamp(14px, 5.8cqw, 20px) * var(--size, 1)); height: auto;
   transform: translateY(calc(-.9 * var(--reach))) rotate(calc(-1 * var(--angle)));
