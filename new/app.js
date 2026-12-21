@@ -623,8 +623,8 @@ function linkFold(chart) {
   follow(chart, chart.dial, p => ({ transform: `translateY(${p * travel - rise * ringRise(p)}px)` }));
   // Рассеянный свет растёт вместе с кругом от той же верхней точки, тёмная середина тоже.
   chart.diffuse.style.transformOrigin = `50% ${size / 2 - chart.radius - chart.diffuse.offsetTop}px`;
-  follow(chart, chart.diffuse, p => ({ transform: `scale(${Math.min(chart.wings ? 1.3 : 2.4, (1 - Math.min(p, .9)) ** -RING_GROWTH)})` }));
-  follow(chart, chart.ambient, p => ({ opacity: 1 - easeBetween(p, .1, .8) }));
+  follow(chart, chart.diffuse, p => ({ transform: `scale(${Math.min(chart.wings ? 1.3 : 1.9, (1 - Math.min(p, .9)) ** -RING_GROWTH)})` }));
+  follow(chart, chart.ambient, p => ({ opacity: 1 - easeBetween(p, .1, .64) }));
   follow(chart, chart.center, p => ({ transform: `translateY(${p * travel / 2}px) scale(${1 - .22 * foldOpen(p)})` }));
   follow(chart, chart.svg, p => ({ opacity: easeBetween(p, .2, .95), transform: `translateY(${lineY - .34 * size + .16 * size * (1 - foldOpen(p))}px) scaleX(${mix(.86, 1, foldOpen(p)) * chart.span / (.47 * size)})` }));
   follow(chart, chart.header, p => ({ opacity: easeBetween(p, .42, .92) }), '::before');
