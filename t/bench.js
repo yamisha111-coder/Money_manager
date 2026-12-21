@@ -220,7 +220,8 @@ async function film() {
         a.win.performance.now = () => ms;
         pose(a, s + tr * p, ms);
       });
-      await raf(); await raf(); await wait(120);
+      const halt = () => cells.forEach(pair => pair[0].win.T.stop());
+      await raf(); halt(); await raf(); halt(); await raf(); halt(); await wait(60); halt();
     }
     label.textContent = `пачка ${b} из ${Math.ceil(FILM.length / N)}`;
     await wait(hold);
