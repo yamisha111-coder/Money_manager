@@ -399,7 +399,7 @@ function ringPieces(segs, total, focus, track) {
     const light = at => (dim ? 0 : segs.length === 1 ? .38 * (1 - Math.abs(2 * at - 1)) : .32 * (at - start) / (end - start));
     // Сектор, который проходит через низ кольца, на линии занимает оба её конца.
     for (const [a, b, turn] of [[Math.max(start, .5), end, -.5], [start, Math.min(end, .5), .5]])
-      if (b - a > 1e-6) add(a + turn, b + turn, s => blendRgb(base, [255, 255, 255], light(s - turn)), () => base);
+      if (b - a > 1e-6) add(a + turn, b + turn, s => blendRgb(base, [255, 255, 255], light(s - turn)), () => color);
     offset += part;
   }
   return pieces.sort((x, y) => x.from - y.from);
