@@ -53,7 +53,7 @@ async function app(v, x, y, sc = SC, w = W, h = H, dark = DARK) {
   const inject = code => { const s = doc.createElement('script'); s.textContent = code; doc.body.append(s); s.remove(); };
   if (Q.has('dpr')) Object.defineProperty(win, 'devicePixelRatio', { get: () => +Q.get('dpr') });
   win.addEventListener('error', e => say(v + ' ERR ' + e.message + ' ' + e.lineno));
-  inject('window.T = { S, render: () => render(), draw: () => drawFold(), wave: w => typeof ripple === "function" && drawRing(chartMotion, 1, 1, foldShape(chartMotion, 1, w)), calm: () => { if (typeof ripple === "function") ripple = () => {}; }, chart: () => chartMotion, stop: () => typeof stopFoldSnap === "function" && chartMotion && stopFoldSnap(chartMotion) }');
+  inject('window.T = { S, render: () => render(), draw: () => drawFold(), wave: w => typeof sweep === "function" && drawRing(chartMotion, 1, foldShape(chartMotion, 1), sweepLights(w)), calm: () => { if (typeof sweep === "function") sweep = () => {}; }, chart: () => chartMotion, stop: () => typeof stopFoldSnap === "function" && chartMotion && stopFoldSnap(chartMotion) }');
   for (let i = 0; i < 200 && !(win.T.S.tab && doc.querySelector('#view, .orb')); i++) await wait(25);
   await doc.fonts.ready; win.T.render(); await raf();
   return { f, win, doc, inject, sc: doc.querySelector('#app') };
@@ -232,7 +232,7 @@ async function film() {
 const CLIP = [];
 for (let i = 0; i < 48; i++) { const x = i / 47; CLIP.push([+(.5 - .5 * Math.sin(Math.PI * (.5 - x)) * .55 - (.5 - x) * .45).toFixed(4), 6000]); }
 for (const p of [0, 1]) for (let k = 1; k <= 7; k++) CLIP.push([p, p ? 6000 + 250 * k : 6000 - 250 * k]);
-for (let i = 0; i < 10; i++) CLIP.push([1, 6000, +(-3.6 + .6 * i).toFixed(1)]);
+for (let i = 0; i < 10; i++) CLIP.push([1, 6000, i / 9]);
 async function clip() {
   const sc = 1.125, crop = 440, N = 8, hold = +g('hold', 5000), v = g('v', 'new');
   const cells = await Promise.all(Array.from({ length: N }, async (_, i) => {

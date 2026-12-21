@@ -361,10 +361,10 @@ function easeBetween(value, start, end) {
 }
 const mix = (a, b, k) => a + (b - a) * k;
 
-// ---------- кольцо, которое каплей втягивается в линию
-// Кольцо касается верха и вытягивается каплей, от точки касания в обе стороны растекается
-// линия, капля оседает и уходит в неё. Контур всё время замкнут. Его целиком рисует canvas,
-// поэтому слои не подменяют друг друга и ничего не размывается на ходу.
+// ---------- кольцо, которое становится горизонтом
+// Камера летит к верху кольца: круг растёт целиком и нигде не рвётся, низ гаснет, не доходя
+// до плиток, бока уходят за края экрана, а верхняя дуга выпрямляется в линию. На гребне
+// в это время разгорается свет. Всё целиком рисует canvas, поэтому слои не подменяют друг друга.
 // В покое на экране обычное кольцо из CSS, оно совпадает с первым кадром canvas.
 const IDLE_RING = [[0, '#9184FF'], [.18, '#769FFF'], [.33, '#51D5ED'], [.51, '#55DFBC'], [.72, '#63BCFF'], [.91, '#8472FA'], [1, '#9184FF']];
 const IDLE_LINE = [[0, '#55DFBC'], [.28, '#63BCFF'], [.52, '#9184FF'], [.78, '#51D5ED'], [1, '#55DFBC']];
@@ -442,60 +442,22 @@ function ringProfiles(size, bloom) {
   };
 }
 
-// Контур капли точками. Место на нём задаёт g: доля длины от нижней точки по часовой стрелке.
-// Место категории s (доля от левого конца линии) в кольце совпадает с g. По мере того как верх
-// растекается, цвета переходят через его края на линию, внизу остаётся цвет крайних категорий.
-const DROP = Array.from({ length: 41 }, (_, i) => (1 + Math.cos(Math.PI * i / 40)) / 2); // от низа к верху
-function foldShape(chart, open, wave = 0) {
-  const { size, radius, lineY, span } = chart, x0 = size / 2, last = open >= .9995;
-  const top = mix(x0 - radius, lineY, easeBetween(open, 0, .5)), depth = last ? 0 : 2 * radius * (1 - open) * (1 - .45 * easeBetween(open, .38, .68));
-  const wide = last ? span : span * easeBetween(open, .04, .6), bell = last ? 1 : easeBetween(open, .26, .72);
-  const lift = mix(.5, 1.35, easeBetween(open, 0, .36)), peak = lift / (lift + .5), norm = radius / (peak ** lift * (1 - peak) ** .5);
-  // Ширина капли на глубине v: круг с вытянутым верхом, тонкие усы у линии и пологий колокол.
-  const reach = v => norm * v ** lift * Math.sqrt(1 - v) * (1 - bell)
-    + wide * (Math.exp(-v / .03) * (1 - v) * (1 - bell) + bell * Math.sqrt(Math.log(.02 + .98 * v) / Math.log(.02)));
-  const sway = x => wave * Math.exp(-((x / (.42 * span)) ** 2));
-  const xs = [], ys = [], left = DROP.map(v => [reach(v), top + v * depth]);
-  left[left.length - 1][0] = wide;
-  const put = (x, y) => { xs.push(x0 + x); ys.push(y + sway(x)); };
-  left.forEach(([x, y]) => put(-x, y));
-  const edge = wide > 1 ? 24 : 1, L = left.length - 1, R = L + edge;
-  for (let i = 1; i < edge; i++) put(wide * (2 * i / edge - 1), top);
-  left.slice().reverse().forEach(([x, y]) => put(x, y));
-  const n = xs.length, way = [0];
-  for (let i = 1; i < n; i++) way.push(way[i - 1] + Math.hypot(xs[i] - xs[i - 1], ys[i] - ys[i - 1]));
-  const total = way[n - 1], nx = [], ny = [];
-  for (let i = 0; i < n; i++) {
-    const a = i ? i - 1 : n - 2, b = i < n - 1 ? i + 1 : 1; let dx = xs[b] - xs[a], dy = ys[b] - ys[a];
-    if (i === L && edge > 1) { dx = xs[b] - xs[i]; dy = ys[b] - ys[i]; }
-    const len = Math.hypot(dx, dy) || 1; nx.push(dy / len); ny.push(-dx / len);
-  }
-  const from = way[L] / total, to = way[R] / total, moved = last ? 1 : Math.min(1, 2 * (to - from));
-  const slot = g => { const d = g * total; let i = 1; while (i < n - 1 && way[i] < d) i++; const k = (d - way[i - 1]) / (way[i] - way[i - 1] || 1); return [i, k]; };
-  const point = (g, d = 0) => {
-    const [i, k] = slot(g - Math.floor(g));
-    return [mix(xs[i - 1] + d * nx[i - 1], xs[i] + d * nx[i], k), mix(ys[i - 1] + d * ny[i - 1], ys[i] + d * ny[i], k)];
+// Дуга с вершиной наверху. Место на ней задаёт s: доля от левого конца линии, в кольце это
+// нижняя точка по часовой стрелке. Радиус растёт до бесконечности, длина сжимается до линии.
+const RING_GROWTH = 2.2;
+const ringRise = p => easeBetween(p, 0, .8);
+function foldShape(chart, p) {
+  const { size, radius, lineY, span } = chart, x0 = size / 2, top = mix(x0 - radius, lineY, ringRise(p));
+  const rho = Math.min(1e7, radius * (1 - p) ** -RING_GROWTH), full = Math.PI * rho;
+  const half = p >= 1 ? span : span * (full / span) ** (1 - easeBetween(p, .08, .8)), turn = half / rho;
+  const polar = (a, q) => [x0 + q * Math.sin(a), top + rho - q * Math.cos(a)];
+  const angle = s => (2 * s - 1) * turn, point = (s, d = 0) => polar(angle(s), rho + d);
+  const trace = (c, from, to, d = 0) => {
+    const a = angle(from), b = angle(to), q = rho + d;
+    if (turn > .3) { c.arc(x0, top + rho, q, a - Math.PI / 2, b - Math.PI / 2); if (to - from === 1 && turn > 3.1415) c.closePath(); return; }
+    c.moveTo(...polar(a, q)); c.quadraticCurveTo(...polar((a + b) / 2, q / Math.cos((b - a) / 2)), ...polar(b, q));
   };
-  const find = s => {
-    if (s <= 0 || s >= 1 || open <= 0) return s;
-    if (last) return from + (to - from) * s;
-    let lo = 0, hi = 1;
-    for (let i = 0; i < 18; i++) {
-      const g = (lo + hi) / 2, target = g <= from ? 0 : g >= to ? 1 : (g - from) / (to - from);
-      if (mix(g, target, moved) < s) lo = g; else hi = g;
-    }
-    return (lo + hi) / 2;
-  };
-  const trace = (c, a, b, d = 0, step = 1) => {
-    const whole = b - a === 1; c.moveTo(...point(a, d));
-    for (let turn = Math.floor(a); turn <= Math.floor(b); turn++) for (let i = step; i < n; i += step) {
-      const g = way[i] / total + turn;
-      if (g > a && g < b) c.lineTo(xs[i] + d * nx[i], ys[i] + d * ny[i]);
-    }
-    if (whole) c.closePath(); else c.lineTo(...point(b, d));
-  };
-  const above = s => { const x = wide * (2 * s - 1); return [x0 + x, top + sway(x)]; };
-  return { top, depth, wide, from, to, find, point, trace, above, at: s => point(find(s)) };
+  return { top, rho, half, turn, point, trace };
 }
 
 // Два холста: чёткая полоса и под ней её свечение. Свечению хватает четверти точек.
@@ -506,9 +468,9 @@ const ringLayers = [.5, 1].map(detail => {
   return { el, detail, c: el.getContext('2d') };
 });
 function sizeRing(chart) {
-  const top = Math.min(0, chart.lineY - RING_PAD - 4), side = Math.max(0, chart.span - chart.size / 2) + RING_PAD;
+  const top = Math.min(0, chart.lineY - RING_PAD - 4), side = Math.max(0, chart.span - chart.size / 2) + (mobileHome.matches ? RING_PAD : .35 * chart.size);
   const width = chart.size + 2 * side, height = chart.size + RING_PAD - top;
-  chart.side = side;
+  chart.side = side; chart.wings = mobileHome.matches ? 0 : .35 * chart.size;
   for (const layer of ringLayers) {
     const ratio = Math.min(devicePixelRatio || 1, 2.5) * layer.detail, w = Math.round(width * ratio), h = Math.round(height * ratio);
     if (layer.el.width !== w || layer.el.height !== h) { layer.el.width = w; layer.el.height = h; }
@@ -517,11 +479,16 @@ function sizeRing(chart) {
   }
 }
 
-function drawRing(chart, progress, open, shape) {
-  const { size, glow, side } = chart, half = size / 2, { top, depth, wide, from: left, to: right, find, point, trace } = shape;
-  const thin = easeBetween(progress, 0, .46), calm = 1 - easeBetween(progress, 0, .3), box = [-side, size + 2 * side];
-  const [soft, sharp] = ringLayers.map(x => x.c);
-  const stroke = (c, from, to, d, width) => { c.lineWidth = width; c.beginPath(); trace(c, from, to, d, c === soft ? 2 : 1); c.stroke(); };
+// Блик вдоль дуги: где середина (от -1 до 1 по линии), какой ширины и какой силы.
+function crest(chart, p) {
+  const power = easeBetween(p, .06, .3) * (1 - easeBetween(p, .5, 1));
+  return power > .01 ? [[0, mix(.16, 1.3, easeBetween(p, .1, 1)), power]] : [];
+}
+function drawRing(chart, p, shape, lights = crest(chart, p)) {
+  const { size, glow, side, radius, span } = chart, half = size / 2, { top, rho, turn, point, trace } = shape;
+  const thin = easeBetween(p, 0, .46), calm = 1 - easeBetween(p, 0, .3), box = [-side, size + 2 * side];
+  const [soft, sharp] = ringLayers.map(x => x.c), closed = turn > 3.1415;
+  const stroke = (c, from, to, d, width) => { c.lineWidth = width; c.beginPath(); trace(c, from, to, d); c.stroke(); };
   const bands = (c, list, power, scale) => {
     if (power < .004 || scale < .02) return;
     let below = 0;
@@ -532,114 +499,85 @@ function drawRing(chart, progress, open, shape) {
     }
     c.globalAlpha = 1;
   };
-  // Цвет ложится поверх уже нарисованной формы. Куски чуть заходят друг под друга, без швов.
-  const paints = chart.pieces.map(({ from, to, low, high, ring, line }) => ({
-    from: find(low) - .003, to: find(high) + .006, a: point(find(from)), b: point(find(to)),
-    colors: [0, 1].map(i => cssRgb(blendRgb(ring[i], line[i], thin))),
-    x: [low, high].map(s => half + wide * (2 * s - 1)),
-  }));
-  // Бока капли красятся вдоль контура, растёкшийся верх по горизонтали. К концу
-  // капля целиком принимает цвета линии, в которую уходит.
-  const seam = top + .0075 * size + .5, wash = easeBetween(open, .22, .62);
-  // Свечение и заливка капли переливаются плавно, чёткие границы остаются только на линии.
-  const blendAll = (c, reach = wide) => {
-    const paint = c.createLinearGradient(half - reach, 0, half + reach, 0);
-    chart.glaze.forEach((color, i, all) => paint.addColorStop(i / (all.length - 1), color));
-    return paint;
-  };
-  const columns = (c, y, height, alpha, wider) => {
-    if (alpha <= 0 || wide < 1) return;
-    const [low, high] = wider ? [box[0], box[0] + box[1]] : [half - wide, half + wide];
-    c.globalAlpha = alpha;
-    if (c === soft) { c.fillStyle = blendAll(c); c.fillRect(low, y, high - low, height); }
-    else for (const piece of paints) {
-      const { x: [a, b], colors } = piece, from = a <= half - wide + .01 ? low : a, to = b >= half + wide - .01 ? high : b + .5;
-      if (!piece.fill) { piece.fill = c.createLinearGradient(a, 0, b, 0); colors.forEach((color, i) => piece.fill.addColorStop(i, color)); }
-      c.fillStyle = piece.fill; c.fillRect(from, y, to - from, height);
-    }
-    c.globalAlpha = 1;
-  };
-  const colour = (c, d, width) => {
-    c.globalCompositeOperation = 'source-atop';
-    if (wash < 1) for (const { from, to, a, b, colors } of paints) {
-      const paint = c.createLinearGradient(...a, ...b);
-      colors.forEach((color, i) => paint.addColorStop(i, color));
-      c.strokeStyle = paint; stroke(c, from, to, d, width);
-    }
-    // Цвета линии стекают в каплю сверху вниз.
-    if (wash >= 1) columns(c, seam, size + side, 1, true);
-    else if (c === soft) columns(c, seam, size + side, wash, true);
-    else if (wash > 0) {
-      const rows = 9, soak = 1.6 * wash * depth, edge = .6 * depth, high = depth / rows;
-      for (let i = 0; i < rows; i++) columns(c, seam + i * high, i === rows - 1 ? size : high, Math.min(1, (soak - (i + .5) * high) / edge), true);
-    }
-    columns(c, top - 2 * size, 2 * size + seam - top, easeBetween(wide, .04 * size, .2 * size), open > .8);
-  };
-  // Дно капли поднимается позади суммы: по пути оно прозрачнее, а под буквами почти исчезает.
-  const soften = (c, power, words = []) => {
-    if (power <= 0 || depth < 1) return;
-    const paint = c.createLinearGradient(0, seam, 0, Math.max(seam + 1, top + depth));
-    paint.addColorStop(0, '#0000'); paint.addColorStop(1, `rgba(0,0,0,${power})`);
-    c.globalCompositeOperation = 'destination-out'; c.fillStyle = paint;
-    c.fillRect(box[0], seam, box[1], size);
-    const scale = 1 - .22 * open, middle = chart.textY - progress * chart.travel / 2, blur = 14;
-    for (const { width, dy, height } of words) {
-      const w = width * scale / 2, h = height * scale / 2, cy = middle + dy * scale, from = Math.max(seam, cy - h - 3), to = cy + h + 3;
-      if (from >= to) continue;
-      const fog = c.createLinearGradient(half - w - blur, 0, half + w + blur, 0), k = blur / (2 * w + 2 * blur);
-      [[0, 0], [k, .5], [1 - k, .5], [1, 0]].forEach(([at, v]) => fog.addColorStop(at, `rgba(0,0,0,${v * Math.min(1, power * 3)})`));
-      c.fillStyle = fog; c.fillRect(half - w - blur, from, 2 * (w + blur), to - from);
-    }
-  };
   for (const { el, c, place } of ringLayers) {
     c.setTransform(1, 0, 0, 1, 0, 0); c.globalCompositeOperation = 'source-over';
     c.clearRect(0, 0, el.width, el.height);
     c.setTransform(...place); c.strokeStyle = c.fillStyle = '#fff'; c.lineJoin = 'round'; c.lineCap = 'butt';
   }
+  // Цвет ложится поверх уже нарисованной формы. Куски чуть заходят друг под друга, без швов.
+  const colour = (c, d, width) => {
+    c.globalCompositeOperation = 'source-atop';
+    chart.pieces.forEach(({ from, to, low, high, ring, line }, i, all) => {
+      const paint = c.createLinearGradient(...point(from), ...point(to));
+      [0, 1].forEach(k => paint.addColorStop(k, cssRgb(blendRgb(ring[k], line[k], thin))));
+      c.strokeStyle = paint;
+      stroke(c, low - (i || closed ? .003 : .2), high + (i < all.length - 1 || closed ? .003 : .2), d, width);
+    });
+  };
+  const light = (c, scale, power) => {
+    c.globalCompositeOperation = 'source-atop';
+    for (const [at, wide, level] of lights) {
+      const x = half + at * span, w = 2 * wide * span * scale, paint = c.createLinearGradient(x - w, 0, x + w, 0);
+      for (let k = 0; k <= 8; k++) paint.addColorStop(k / 8, `rgba(255,255,255,${(power * level * chart.glint * Math.exp(-((k / 2 - 2) ** 2))).toFixed(3)})`);
+      c.fillStyle = paint; c.fillRect(x - w, top - size, 2 * w, 2 * size);
+    }
+  };
 
-  const fade = .5 * easeBetween(open, .25, .55) * (1 - easeBetween(open, .62, .85));
-  bands(soft, glow.halo, 1 - easeBetween(progress, .08, .8), mix(1, .4, thin));
-  bands(soft, glow.shine, easeBetween(progress, .3, .95), 1);
-  // Внутри капли лёгкая заливка: видно, что это жидкость, а не проволока.
-  const body = .22 * easeBetween(open, .06, .35) * (1 - .6 * easeBetween(open, .45, .9));
+  if (!closed && turn < 1) soft.lineCap = 'round';
+  bands(soft, glow.halo, 1 - easeBetween(p, .08, .8), mix(1, .4, thin));
+  bands(soft, glow.shine, easeBetween(p, .3, .95), 1);
+  soft.lineCap = 'butt';
   colour(soft, 0, .6 * size);
-  if (body > 0 && depth > 1) {
-    soft.globalCompositeOperation = 'destination-over'; soft.globalAlpha = body;
-    soft.fillStyle = blendAll(soft, Math.max(wide, chart.radius));
+  light(soft, 1.2, .5);
+  // Под горизонтом темно: тело круга закрывает рассеянный свет, пока растёт.
+  const body = .8 * easeBetween(p, 0, .16) * (1 - easeBetween(p, .3, .8));
+  if (body > .004) {
+    soft.globalCompositeOperation = 'destination-over'; soft.globalAlpha = body; soft.fillStyle = chart.paper;
     soft.beginPath(); trace(soft, 0, 1); soft.fill(); soft.globalAlpha = 1;
   }
-  soften(soft, fade);
 
   // Мягкая полоса кольца не гаснет, а постепенно сужается до толщины линии.
   bands(sharp, thin < .3 ? glow.tail : glow.tail.filter((_, i) => i % 2), 1, 1 - thin);
   stroke(sharp, 0, 1, 0, .015 * size);
   colour(sharp, .1 * half * (1 - thin), (.3 * (1 - thin) + .06) * half);
-  soften(sharp, fade, chart.words);
+  light(sharp, 1, 1);
   sharp.globalCompositeOperation = 'destination-out'; sharp.strokeStyle = '#000';
-  // Над растёкшейся линией мягкий край кольца сходит на нет.
-  sharp.globalAlpha = easeBetween(open, .03, .16); sharp.fillStyle = '#000';
-  if (depth) sharp.fillRect(box[0], top - size, box[1], size - .0075 * size);
+  const cut = 2 * Math.min(shape.half, Math.PI * radius);
   for (const { mid, part } of chart.gaps) {
-    const g = find(mid), near = easeBetween(open, .03, .12) * (1 - easeBetween(point(g)[1] - seam, .02 * size, .14 * size));
-    sharp.globalAlpha = g > left && g < right ? 1 : (1 - wash) * (1 - near);
-    sharp.lineWidth = part * mix(2 * Math.PI * chart.radius, 2 * chart.span, open);
-    sharp.beginPath(); sharp.moveTo(...point(g, -Math.min(.05 * half, .6 * depth + .01 * size))); sharp.lineTo(...point(g, mix(.25, .03, thin) * half)); sharp.stroke();
+    sharp.lineWidth = part * cut;
+    sharp.beginPath(); sharp.moveTo(...point(mid, -.05 * half)); sharp.lineTo(...point(mid, mix(.25, .03, thin) * half)); sharp.stroke();
   }
-  sharp.globalAlpha = 1;
 
   // Светлая кромка внутри кольца и два медленных блика, как в CSS.
-  sharp.globalCompositeOperation = 'source-atop';
-  if (calm <= 0) return;
-  sharp.strokeStyle = '#fff'; sharp.globalAlpha = .13 * calm;
-  for (const edge of [.773, .781, .789, .797]) stroke(sharp, 0, 1, ((edge + .76) / 2 - RING_RADIUS) * half, (edge - .76) * half);
-  const turn = performance.now() / 18000;
-  sharp.globalAlpha = calm;
-  for (const [from, peak, to, power] of [[-65, -43, -17, .52], [94, 128, 146, .38]]) {
-    const [a, z] = [from, to].map(g => g / 360 + .5 + turn), paint = sharp.createLinearGradient(...point(a), ...point(z));
-    paint.addColorStop(0, '#fff0'); paint.addColorStop((peak - from) / (to - from), `rgba(255,255,255,${power})`); paint.addColorStop(1, '#fff0');
-    sharp.strokeStyle = paint; stroke(sharp, a, z, .08 * half, .24 * half);
+  if (calm > 0) {
+    sharp.globalCompositeOperation = 'source-atop';
+    sharp.strokeStyle = '#fff'; sharp.globalAlpha = .13 * calm;
+    for (const edge of [.773, .781, .789, .797]) stroke(sharp, 0, 1, ((edge + .76) / 2 - RING_RADIUS) * half, (edge - .76) * half);
+    const spin = performance.now() / 18000;
+    sharp.globalAlpha = calm;
+    for (const [from, peak, to, power] of [[-65, -43, -17, .52], [94, 128, 146, .38]]) {
+      const [a, z] = [from, to].map(g => (g / 360 + .5 + spin) % 1).map((g, i, all) => (i && g < all[0] ? g + 1 : g)), paint = sharp.createLinearGradient(...point(a), ...point(z));
+      paint.addColorStop(0, '#fff0'); paint.addColorStop((peak - from) / (to - from), `rgba(255,255,255,${power})`); paint.addColorStop(1, '#fff0');
+      sharp.strokeStyle = paint; stroke(sharp, a, z, .08 * half, .24 * half);
+    }
+    sharp.globalAlpha = 1;
   }
-  sharp.globalAlpha = 1;
+
+  // Низ круга гаснет раньше, чем дойдёт до плиток. На широком экране тают и бока.
+  const floor = chart.floor - p * chart.travel, dusk = easeBetween(p, 0, .07);
+  if (dusk <= 0 || p >= 1) return;
+  const depth = Math.min(floor, top + mix(2.4, 1.6, easeBetween(p, .05, .2)) * radius), start = Math.max(top + 4, depth - mix(.9, 1.15, easeBetween(p, .05, .2)) * radius);
+  for (const c of [soft, sharp]) {
+    c.globalCompositeOperation = 'destination-out';
+    const paint = c.createLinearGradient(0, start, 0, depth);
+    for (let k = 0; k <= 4; k++) paint.addColorStop(k / 4, `rgba(0,0,0,${dusk * easeBetween(k / 4, 0, 1)})`);
+    c.fillStyle = paint; c.fillRect(box[0], start, box[1], 2 * size);
+    if (chart.wings) for (const [x, w] of [[-side, chart.wings], [size + side, -chart.wings]]) {
+      const edge = c.createLinearGradient(x, 0, x + w, 0);
+      edge.addColorStop(0, '#000'); edge.addColorStop(1, '#0000');
+      c.fillStyle = edge; c.fillRect(Math.min(x, x + w), -size, Math.abs(w), 3 * size);
+    }
+  }
 }
 
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
@@ -671,11 +609,8 @@ function linkFold(chart) {
   chart.links.forEach(a => a.cancel());
   chart.links = []; chart.manual = [];
   const { size, travel, lineY } = chart, rise = size / 2 - chart.radius - lineY;
-  follow(chart, chart.dial, p => ({ transform: `translateY(${p * travel - rise * foldOpen(p)}px)` }));
+  follow(chart, chart.dial, p => ({ transform: `translateY(${p * travel - rise * ringRise(p)}px)` }));
   follow(chart, chart.ambient, p => ({ opacity: 1 - easeBetween(p, .06, .9) }));
-  // Рассеянный свет сплющивается вместе с кольцом от той же верхней точки.
-  chart.diffuse.style.transformOrigin = `50% ${size / 2 - chart.radius - chart.diffuse.offsetTop}px`;
-  follow(chart, chart.diffuse, p => ({ transform: `scaleY(${1 - .92 * foldOpen(p)})` }));
   follow(chart, chart.center, p => ({ transform: `translateY(${p * travel / 2}px) scale(${1 - .22 * foldOpen(p)})` }));
   follow(chart, chart.svg, p => ({ opacity: easeBetween(p, .2, .95), transform: `translateY(${lineY - .34 * size + .16 * size * (1 - foldOpen(p))}px) scaleX(${mix(.86, 1, foldOpen(p)) * chart.span / (.47 * size)})` }));
   follow(chart, chart.header, p => ({ opacity: easeBetween(p, .42, .92) }), '::before');
@@ -694,19 +629,19 @@ function drawFold() {
   const now = performance.now(), landed = progress === 1 && chart.progress > 0;
   if (progress < .7) chart.away = now;
   chart.progress = progress;
-  if (landed && !reduced.matches) ripple(chart, now - chart.away < 450 ? 5 : 2);
+  if (landed && !reduced.matches && now - chart.away < 450) sweep(chart);
   chart.manual.forEach(apply => apply(progress));
-  const open = foldOpen(progress), shape = foldShape(chart, open), drawn = progress > 0;
-  if (drawn) drawRing(chart, progress, open, shape);
+  const shape = foldShape(chart, progress), drawn = progress > 0;
+  if (drawn) drawRing(chart, progress, shape);
   ringLayers.forEach(({ el }) => { el.style.visibility = drawn ? 'visible' : 'hidden'; });
   chart.ring.style.visibility = chart.near.style.visibility = drawn ? 'hidden' : '';
-  chart.center.style.zIndex = drawn && progress < 1 ? 3 : ''; // кромка капли проходит позади суммы
+  chart.center.style.zIndex = drawn && progress < 1 ? 3 : ''; // тёмное тело круга лежит позади суммы
 
   // Значки едут вместе со своим местом на кольце. Те, что летят от кольца,
   // тают по пути, над линией появляются свои.
   for (const [list, home, place, power] of [
-    [chart.rays, chart.rest, shape.at, 1 - easeBetween(progress, .02, .38)],
-    [chart.ticks, s => [chart.size / 2 + chart.span * (2 * s - 1), chart.lineY], shape.above, easeBetween(progress, .5, .95)],
+    [chart.rays, chart.rest, shape.point, 1 - easeBetween(progress, .02, .38)],
+    [chart.ticks, s => [chart.size / 2 + chart.span * (2 * s - 1), chart.lineY], shape.point, easeBetween(progress, .5, .95)],
   ]) {
     if (!list) continue;
     list.box.style.opacity = power;
@@ -718,14 +653,18 @@ function drawFold() {
   }
 }
 
-// Капля ушла в линию: по ней пробегает короткая затухающая волна.
-function ripple(chart, power) {
-  const start = performance.now();
+// Линия легла: от середины к краям пробегает свет.
+const sweepLights = t => {
+  const at = 1.25 * (1 - (1 - t) ** 1.6), power = .9 * Math.sin(Math.PI * t) ** .8;
+  return power > .01 ? [[-at, .2, power], [at, .2, power]] : [];
+};
+function sweep(chart) {
+  const start = performance.now(), shape = foldShape(chart, 1);
   const step = now => {
     if (chart !== chartMotion || chart.progress !== 1) return;
-    const t = Math.max(0, now - start), wave = t > 620 ? 0 : -power * Math.exp(-t / 170) * Math.sin(2 * Math.PI * t / 250);
-    drawRing(chart, 1, 1, foldShape(chart, 1, wave));
-    if (t <= 620) requestAnimationFrame(step);
+    const t = Math.min(1, Math.max(0, now - start) / 700);
+    drawRing(chart, 1, shape, sweepLights(t));
+    if (t < 1) requestAnimationFrame(step);
   };
   requestAnimationFrame(step);
 }
@@ -770,7 +709,7 @@ function measureFold() {
   chart.span = mobileHome.matches ? scroller.clientWidth / 2 - 12 : .4625 * chart.size;
   chart.layer.style.setProperty('--span', `${2 * chart.span}px`);
   chart.lineY = (chart.ticks ? 24 : 16) - (chart.gap - chart.start);
-  chart.rest = foldShape(chart, 0).at;
+  chart.rest = foldShape(chart, 0).point;
   chart.glow = ringProfiles(chart.size, parseFloat(css.getPropertyValue('--bloom')) || .5);
   const track = css.getPropertyValue('--track').trim();
   chart.pieces = ringPieces(S.ring.segs, S.ring.exp, S.focus, rgb(/^#[\da-f]{6}$/i.test(track) ? track : '#E9EDF5'));
@@ -782,24 +721,11 @@ function measureFold() {
     if (x.from - before > 1e-5) chart.gaps.push({ mid, part: x.from - before });
   });
   chart.pieces[chart.pieces.length - 1].high = 1;
-  // Те же цвета линии, но размытые вдоль неё: для свечения и заливки капли.
-  chart.glaze = Array.from({ length: 17 }, (_, i) => {
-    const sum = [0, 0, 0]; let weight = 0;
-    for (let at = .01; at < 1; at += .02) {
-      const { line } = chart.pieces.find(x => at <= x.high) || chart.pieces[chart.pieces.length - 1];
-      const w = Math.exp(-(((at - i / 16) / .1) ** 2));
-      weight += w; line[0].forEach((v, k) => { sum[k] += w * (v + line[1][k]) / 2; });
-    }
-    return cssRgb(sum.map(v => v / weight));
-  });
-  // Строки суммы в центре кольца: их место нужно, чтобы кромка капли не зачёркивала цифры.
-  const lines = [...chart.center.children], middle = chart.center.offsetHeight / 2;
-  chart.textY = chart.size / 2;
-  chart.words = lines.map(el => {
-    const range = document.createRange(); range.selectNodeContents(el);
-    const box = range.getBoundingClientRect(), scale = chart.center.getBoundingClientRect().width / chart.center.offsetWidth || 1;
-    return { width: box.width / scale, dy: el.offsetTop + el.offsetHeight / 2 - middle, height: .72 * el.offsetHeight };
-  });
+  chart.paper = css.getPropertyValue('--paper').trim() || '#0D111B';
+  chart.glint = parseFloat(css.getPropertyValue('--glint')) || 0;
+  // Плитки под кольцом: до них низ растущего круга должен погаснуть.
+  const tiles = $('.mbtns'), below = tiles && tiles.getBoundingClientRect().top - rect.top;
+  chart.floor = below > .8 * chart.size ? below : 1.1 * chart.size;
   if (chart.ticks) chart.ticks.box.style.transform = `translateY(${chart.lineY - .34 * chart.size}px)`;
   chart.timeline = !reduced.matches && 'ScrollTimeline' in self ? new ScrollTimeline({ source: scroller, axis: 'block' }) : null;
   sizeRing(chart);
@@ -837,7 +763,7 @@ function bindFold() {
   foldObserver.observe($('#view'));
 }
 function bindDial(chart, dial) {
-  Object.assign(chart, { dial, ring: $('.ring', dial), ambient: $('.ambient', dial), near: $('.halo:not(.diffuse)', dial), diffuse: $('.halo.diffuse', dial) });
+  Object.assign(chart, { dial, ring: $('.ring', dial), ambient: $('.ambient', dial), near: $('.halo:not(.diffuse)', dial) });
 }
 
 // Доводкой до кольца или линии занимается сам браузер (scroll-snap), здесь только рисунок.

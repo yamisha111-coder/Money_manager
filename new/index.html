@@ -27,7 +27,7 @@
   --accent: var(--accent-day, #425DCA); --on-accent: #FFF; --accent-soft: color-mix(in srgb, var(--accent) 12%, var(--paper));
   --positive: #0A8563; --negative: #D25643; --danger: #B83C32; --danger-soft: #FDE8E4;
   --mint: #28BA8D; --blue: #648CFB; --selected: var(--card);
-  --bloom: .47; --haze: .52; --radius: 20px; --nav: 64px;
+  --bloom: .47; --haze: .52; --glint: .25; --radius: 20px; --nav: 64px;
   --gutter: clamp(16px, 5.2vw, 28px);
   --dial-size: clamp(190px, min(82vw, 36svh), 320px);
   --shadow: 0 4px 14px #14285105;
@@ -40,7 +40,7 @@
     --accent: var(--accent-night, #9DB3FF); --on-accent: var(--paper); --accent-soft: color-mix(in srgb, var(--accent) 18%, var(--paper));
     --positive: #5DE0B3; --negative: #FF917E; --danger: #FF917E; --danger-soft: #40292F;
     --mint: #5DE0B3; --blue: #85A7FF; --selected: #2A3348;
-    --bloom: .55; --haze: .64;
+    --bloom: .55; --haze: .64; --glint: .8;
     color-scheme: dark;
   }
 }
@@ -267,7 +267,7 @@ button { cursor: pointer; }
   .app button { transition: transform .16s, background-color .16s; }
   .app button:enabled:active { transform: scale(.975); }
 }
-/* Кольцо разгибается в линию над итогом: рисунок на canvas, ореол линии под ним. */
+/* Кольцо вырастает в горизонт и ложится линией над итогом: рисунок на canvas, ореол под ним. */
 .fold-layer {
   position: absolute; top: 100%; width: var(--diameter); height: var(--diameter);
   pointer-events: none;
