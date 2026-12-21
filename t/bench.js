@@ -211,7 +211,16 @@ async function mixed() {
   }
   await Promise.all(jobs); await wait(600);
 }
-const MODES = { grid, caps, perf, film, live, mixed };
+async function nums() {
+  const out = [];
+  for (const [v, w, h, prep = ''] of JSON.parse(g('at'))) {
+    const a = await app(v, 0, 0, .5, w, h); for (const k of prep.split(',')) if (PREP[k]) PREP[k](a);
+    await wait(500); const [s, t] = range(a), sc = a.sc; sc.scrollTo({ top: s + t, behavior: 'instant' }); await wait(300);
+    out.push([v, w, h, prep, 'start', s, 'travel', t, 'max', sc.scrollHeight - sc.clientHeight, 'sh', sc.scrollHeight, 'top', sc.scrollTop, 'p', a.win.T.chart().progress].join(' '));
+  }
+  document.getElementById('stage').innerHTML = ''; say(out.join('\n'));
+}
+const MODES = { grid, caps, perf, film, live, mixed, nums };
 const say = t => { const o = document.getElementById('out'); o.style.display = 'block'; o.textContent += t + '\n'; };
 addEventListener('error', e => say('ERR ' + e.message)); addEventListener('unhandledrejection', e => say('REJ ' + (e.reason && e.reason.stack || e.reason)));
 (async () => { if (g('m') !== 'caps') await seed(); await MODES[g('m', 'grid')](); document.title = 'ГОТОВО'; const r = document.getElementById('ready'); r.hidden = false; r.textContent = 'ready'; r.style.cssText = 'position:fixed;right:0;bottom:0;font-size:8px;opacity:.01'; })();
