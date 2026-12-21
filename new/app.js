@@ -437,7 +437,7 @@ function ringProfiles(size, bloom) {
   const halo = blur(band, 7), shine = blur(line, .03 * size);
   return {
     halo: glowBands(d => bloom * halo(d), -26, .21 * half + 24, 13),
-    shine: glowBands(d => .65 * shine(d), -.1 * size, .1 * size, 11),
+    shine: glowBands(d => .65 * shine(d), -.1 * size, .1 * size, 9),
     tail: glowBands(band, -.02 * half, .22 * half, 14),
   };
 }
@@ -529,7 +529,9 @@ function drawRing(chart, p, shape, lights = crest(chart, p)) {
   };
 
   if (!closed && turn < 1) soft.lineCap = 'round';
-  bands(soft, glow.halo, 1 - .9 * easeBetween(p, .3, .95), mix(1, .5, thin));
+  // Пока свечение широкое, полос больше; тонкой линии хватает каждой второй.
+  const lean = list => (thin < .25 ? list : list.filter((_, i) => (list.length - i) % 2));
+  bands(soft, lean(glow.halo), 1 - .9 * easeBetween(p, .3, .95), mix(1, .5, thin));
   const air = easeBetween(p, .12, .4) * (1 - easeBetween(p, .6, 1)); // у горизонта светится и воздух
   bands(soft, glow.shine, easeBetween(p, .08, .5), 1 + .9 * air);
   soft.lineCap = 'butt';
@@ -537,7 +539,7 @@ function drawRing(chart, p, shape, lights = crest(chart, p)) {
   light(soft, 1.2, .5);
 
   // Мягкая полоса кольца не гаснет, а постепенно сужается до толщины линии.
-  bands(sharp, thin < .3 ? glow.tail : glow.tail.filter((_, i) => i % 2), 1, 1 - thin);
+  bands(sharp, lean(glow.tail), 1, 1 - thin);
   stroke(sharp, 0, 1, 0, .015 * size);
   colour(sharp, .1 * half * (1 - thin), (.3 * (1 - thin) + .06) * half);
   light(sharp, 1, 1);
