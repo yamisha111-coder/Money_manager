@@ -75,7 +75,15 @@ async function grid() {
   }));
   await wait(+g('settle', 600));
 }
-const MODES = { grid };
+async function caps() {
+  const c = document.createElement('canvas'), gl = c.getContext('webgl', { alpha: true }) || c.getContext('experimental-webgl');
+  const o = { ua: navigator.userAgent, gl: !!gl, dpr: devicePixelRatio, cores: navigator.hardwareConcurrency, scrollTimeline: 'ScrollTimeline' in window, conic: 'createConicGradient' in CanvasRenderingContext2D.prototype, scrollend: 'onscrollend' in window, snap: CSS.supports('scroll-snap-type: y mandatory'), tl: CSS.supports('animation-timeline: scroll()'), linear: CSS.supports('animation-timing-function: linear(0,1)') };
+  if (gl) { const e = gl.getExtension('WEBGL_debug_renderer_info'); o.r = e && gl.getParameter(e.UNMASKED_RENDERER_WEBGL); }
+  const ts = []; for (let i = 0; i < 60; i++) { ts.push(await new Promise(r => requestAnimationFrame(r))); }
+  o.frame = ((ts[59] - ts[0]) / 59).toFixed(2);
+  say(JSON.stringify(o, null, 1));
+}
+const MODES = { grid, caps };
 const say = t => { const o = document.getElementById('out'); o.style.display = 'block'; o.textContent += t + '\n'; };
 addEventListener('error', e => say('ERR ' + e.message)); addEventListener('unhandledrejection', e => say('REJ ' + (e.reason && e.reason.stack || e.reason)));
-(async () => { await seed(); await MODES[g('m', 'grid')](); document.title = 'ГОТОВО'; const r = document.getElementById('ready'); r.hidden = false; r.textContent = 'ready'; r.style.cssText = 'position:fixed;right:0;bottom:0;font-size:8px;opacity:.01'; })();
+(async () => { if (g('m') !== 'caps') await seed(); await MODES[g('m', 'grid')](); document.title = 'ГОТОВО'; const r = document.getElementById('ready'); r.hidden = false; r.textContent = 'ready'; r.style.cssText = 'position:fixed;right:0;bottom:0;font-size:8px;opacity:.01'; })();
