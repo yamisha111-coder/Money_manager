@@ -530,7 +530,7 @@ function drawRing(chart, p, shape, lights = crest(chart, p)) {
 
   if (!closed && turn < 1) soft.lineCap = 'round';
   // Пока свечение широкое, полос больше; тонкой линии хватает каждой второй.
-  const lean = list => (thin < .25 ? list : list.filter((_, i) => (list.length - i) % 2));
+  const lean = list => (thin < .5 ? list : list.filter((_, i) => (list.length - i) % 2));
   bands(soft, lean(glow.halo), 1 - .9 * easeBetween(p, .3, .95), mix(1, .5, thin));
   const air = easeBetween(p, .12, .4) * (1 - easeBetween(p, .6, 1)); // у горизонта светится и воздух
   bands(soft, glow.shine, easeBetween(p, .08, .5), 1 + .9 * air);
