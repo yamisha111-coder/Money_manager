@@ -661,6 +661,8 @@ function drawFold() {
   const progress = reduced.matches ? Number(offset >= chart.travel / 2)
     : offset <= snapTolerance ? 0 : offset >= chart.travel - snapTolerance ? 1 : offset / chart.travel;
   if (!chart.timeline || !chart.start) chart.layer.style.transform = `translateY(${chart.gap - Math.min(top, chart.start)}px)`;
+  // Тёмное тело круга и свет линии лежат позади суммы. Под шапку сумма уходит, только когда листают дальше линии.
+  chart.center.style.zIndex = progress > 0 && offset < chart.travel + 8 ? 3 : '';
   if (progress === chart.progress) return;
   const now = performance.now(), landed = progress === 1 && chart.progress > 0;
   if (progress < .7) chart.away = now;
@@ -671,7 +673,6 @@ function drawFold() {
   if (drawn) drawRing(chart, progress, shape);
   ringLayers.forEach(({ el }) => { el.style.visibility = drawn ? 'visible' : 'hidden'; });
   chart.ring.style.visibility = chart.near.style.visibility = drawn ? 'hidden' : '';
-  chart.center.style.zIndex = drawn && progress < 1 ? 3 : ''; // тёмное тело круга лежит позади суммы
 
   // Значки едут вместе со своим местом на кольце. Те, что летят от кольца,
   // тают по пути, над линией появляются свои.
