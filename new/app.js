@@ -437,7 +437,7 @@ function ringProfiles(size, bloom) {
   const halo = blur(band, 7), shine = blur(line, .03 * size);
   return {
     halo: glowBands(d => bloom * halo(d), -26, .21 * half + 24, 8),
-    shine: glowBands(d => .65 * shine(d), -.1 * size, .1 * size, 7),
+    shine: glowBands(d => .65 * shine(d), -.1 * size, .1 * size, 11),
     tail: glowBands(band, -.02 * half, .22 * half, 14),
   };
 }
@@ -580,7 +580,9 @@ function drawRing(chart, p, shape, lights = crest(chart, p)) {
   if (body > .004) {
     const paint = soft.createLinearGradient(0, Math.min(top + .8 * radius, floor - 70), 0, floor);
     paint.addColorStop(0, chart.paper); paint.addColorStop(1, `${chart.paper}00`);
-    soft.globalAlpha = body; soft.fillStyle = paint; soft.beginPath(); trace(soft, 0, 1); soft.fill(); soft.globalAlpha = 1;
+    soft.globalAlpha = body; soft.fillStyle = paint; soft.beginPath(); trace(soft, 0, 1);
+    if (turn < 1.5) { soft.lineTo(point(1)[0], floor); soft.lineTo(point(0)[0], floor); } // под дугой до низа, а не до хорды
+    soft.fill(); soft.globalAlpha = 1;
   }
   // На широком экране бока тают, чтобы дуга не шла по списку.
   if (chart.wings) for (const c of [soft, sharp]) for (const [x, w] of [[-side, chart.wings], [size + side, -chart.wings]]) {
