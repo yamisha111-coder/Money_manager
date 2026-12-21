@@ -450,7 +450,7 @@ function foldShape(chart, open, wave = 0) {
   const { size, radius, lineY, span } = chart, x0 = size / 2, last = open >= .9995;
   const top = mix(x0 - radius, lineY, easeBetween(open, 0, .5)), depth = last ? 0 : 2 * radius * (1 - open);
   const wide = last ? span : span * easeBetween(open, .04, .6), bell = last ? 1 : easeBetween(open, .26, .72);
-  const lift = mix(.5, 1.35, easeBetween(open, 0, .36)), peak = lift / (lift + .5), norm = radius * (1 - .12 * open) / (peak ** lift * (1 - peak) ** .5);
+  const lift = mix(.5, 1.35, easeBetween(open, 0, .36)), peak = lift / (lift + .5), norm = radius / (peak ** lift * (1 - peak) ** .5);
   // Ширина капли на глубине v: круг с вытянутым верхом, тонкие усы у линии и пологий колокол.
   const reach = v => norm * v ** lift * Math.sqrt(1 - v) * (1 - bell)
     + wide * (Math.exp(-v / .03) * (1 - v) * (1 - bell) + bell * Math.sqrt(Math.log(.02 + .98 * v) / Math.log(.02)));
@@ -540,7 +540,7 @@ function drawRing(chart, progress, open, shape) {
   }));
   // Бока капли красятся вдоль контура, растёкшийся верх по горизонтали. К концу
   // капля целиком принимает цвета линии, в которую уходит.
-  const seam = top + .0075 * size + .5, wash = easeBetween(open, .4, .88);
+  const seam = top + .0075 * size + .5, wash = easeBetween(open, .22, .62);
   // Свечение и заливка капли переливаются плавно, чёткие границы остаются только на линии.
   const blendAll = soft => {
     const paint = soft.createLinearGradient(half - wide, 0, half + wide, 0);
@@ -613,11 +613,16 @@ function drawRing(chart, progress, open, shape) {
   colour(sharp, .1 * half, .3 * half);
   soften(sharp, fade);
   sharp.globalCompositeOperation = 'destination-out'; sharp.strokeStyle = '#000';
+  // Над растёкшейся линией мягкий край кольца сходит на нет.
+  sharp.globalAlpha = easeBetween(open, .03, .2); sharp.fillStyle = '#000';
+  sharp.fillRect(box[0], top - size, box[1], size - .0075 * size);
   for (const { mid, part } of chart.gaps) {
     const g = find(mid);
+    sharp.globalAlpha = g > left && g < right ? 1 : 1 - wash;
     sharp.lineWidth = part * mix(2 * Math.PI * chart.radius, 2 * chart.span, open);
-    sharp.beginPath(); sharp.moveTo(...point(g, -Math.min(.05 * half, .6 * depth + .01 * size))); sharp.lineTo(...point(g, .25 * half)); sharp.stroke();
+    sharp.beginPath(); sharp.moveTo(...point(g, -Math.min(.05 * half, .6 * depth + .01 * size))); sharp.lineTo(...point(g, mix(.25, .03, thin) * half)); sharp.stroke();
   }
+  sharp.globalAlpha = 1;
 
   // Светлая кромка внутри кольца и два медленных блика, как в CSS.
   sharp.globalCompositeOperation = 'source-atop';
