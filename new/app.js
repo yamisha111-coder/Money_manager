@@ -436,7 +436,7 @@ function ringProfiles(size, bloom) {
   };
   const halo = blur(band, 7), shine = blur(line, .03 * size);
   return {
-    halo: glowBands(d => bloom * halo(d), -26, .21 * half + 24, 14),
+    halo: glowBands(d => bloom * halo(d), -26, .21 * half + 24, 9),
     shine: glowBands(d => .65 * shine(d), -.1 * size, .1 * size, 9),
     tail: glowBands(band, -.02 * half, .22 * half, 14),
   };
@@ -486,9 +486,9 @@ function foldShape(chart, open, wave = 0) {
     }
     return (lo + hi) / 2;
   };
-  const trace = (c, a, b, d = 0) => {
+  const trace = (c, a, b, d = 0, step = 1) => {
     const whole = b - a === 1; c.moveTo(...point(a, d));
-    for (let turn = Math.floor(a); turn <= Math.floor(b); turn++) for (let i = 1; i < n; i++) {
+    for (let turn = Math.floor(a); turn <= Math.floor(b); turn++) for (let i = step; i < n; i += step) {
       const g = way[i] / total + turn;
       if (g > a && g < b) c.lineTo(xs[i] + d * nx[i], ys[i] + d * ny[i]);
     }
@@ -521,7 +521,7 @@ function drawRing(chart, progress, open, shape) {
   const { size, glow, side } = chart, half = size / 2, { top, depth, wide, from: left, to: right, find, point, trace } = shape;
   const thin = easeBetween(progress, 0, .46), calm = 1 - easeBetween(progress, 0, .3), box = [-side, size + 2 * side];
   const [soft, sharp] = ringLayers.map(x => x.c);
-  const stroke = (c, from, to, d, width) => { c.lineWidth = width; c.beginPath(); trace(c, from, to, d); c.stroke(); };
+  const stroke = (c, from, to, d, width) => { c.lineWidth = width; c.beginPath(); trace(c, from, to, d, c === soft ? 2 : 1); c.stroke(); };
   const bands = (c, list, power, scale) => {
     if (power < .004 || scale < .02) return;
     let below = 0;
@@ -568,8 +568,9 @@ function drawRing(chart, progress, open, shape) {
     }
     // Цвета линии стекают в каплю сверху вниз.
     if (wash >= 1) columns(c, seam, size + side, 1, true);
+    else if (c === soft) columns(c, seam, size + side, wash, true);
     else if (wash > 0) {
-      const rows = 12, soak = 1.6 * wash * depth, edge = .6 * depth, high = depth / rows;
+      const rows = 9, soak = 1.6 * wash * depth, edge = .6 * depth, high = depth / rows;
       for (let i = 0; i < rows; i++) columns(c, seam + i * high, i === rows - 1 ? size : high, Math.min(1, (soak - (i + .5) * high) / edge), true);
     }
     columns(c, top - 2 * size, 2 * size + seam - top, easeBetween(wide, .04 * size, .2 * size), open > .8);
@@ -601,7 +602,7 @@ function drawRing(chart, progress, open, shape) {
   bands(soft, glow.shine, easeBetween(progress, .3, .95), 1);
   // Внутри капли лёгкая заливка: видно, что это жидкость, а не проволока.
   const body = .22 * easeBetween(open, .06, .35) * (1 - .6 * easeBetween(open, .45, .9));
-  colour(soft, 0, 1.1 * size);
+  colour(soft, 0, .6 * size);
   if (body > 0 && depth > 1) {
     soft.globalCompositeOperation = 'destination-over'; soft.globalAlpha = body;
     soft.fillStyle = blendAll(soft, Math.max(wide, chart.radius));
@@ -610,7 +611,7 @@ function drawRing(chart, progress, open, shape) {
   soften(soft, fade);
 
   // Мягкая полоса кольца не гаснет, а постепенно сужается до толщины линии.
-  bands(sharp, glow.tail, 1, 1 - thin);
+  bands(sharp, thin < .3 ? glow.tail : glow.tail.filter((_, i) => i % 2), 1, 1 - thin);
   stroke(sharp, 0, 1, 0, .015 * size);
   colour(sharp, .1 * half * (1 - thin), (.3 * (1 - thin) + .06) * half);
   soften(sharp, fade, chart.words);
