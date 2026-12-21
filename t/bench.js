@@ -3,6 +3,7 @@
 const Q = new URLSearchParams(location.search);
 const g = (k, d) => Q.get(k) ?? d;
 const W = +g('w', 360), H = +g('h', 780), SC = +g('s', .5), DARK = g('dark', '0') === '1';
+const MODE = g('m', 'grid');
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const raf = () => new Promise(r => requestAnimationFrame(r));
 
@@ -44,7 +45,7 @@ async function app(v, x, y, sc = SC, w = W, h = H, dark = DARK) {
   const win = f.contentWindow, doc = f.contentDocument;
   const st = doc.querySelector('style');
   let css = st.textContent.replace(/\(prefers-color-scheme: dark\)/g, dark ? '(min-width: 0px)' : '(max-width: 0px)');
-  st.textContent = css + '\n.app{scrollbar-width:none}.app::-webkit-scrollbar{display:none}';
+  st.textContent = css + (MODE === 'live' || MODE === 'nums' ? '' : '\n.app{scroll-snap-type:none!important}') + '\n.app{scrollbar-width:none}.app::-webkit-scrollbar{display:none}';
   const inject = code => { const s = doc.createElement('script'); s.textContent = code; doc.body.append(s); s.remove(); };
   if (Q.has('dpr')) Object.defineProperty(win, 'devicePixelRatio', { get: () => +Q.get('dpr') });
   win.addEventListener('error', e => say(v + ' ERR ' + e.message + ' ' + e.lineno));
@@ -158,7 +159,7 @@ async function perf() {
         const t0 = rows[0].t; if (!k) trace = rows.map(r => [Math.round(r.t - t0), +(r.y / T).toFixed(3)]);
       }
       const w = stat(moving), d = stat(dts);
-      out[v][name] = { frames: dts.length, dt: [f1(d.avg), f1(d.p95), f1(d.max)], late: dts.filter(x => x > 20).length, work: [f1(w.avg), f1(w.p95), f1(w.max)], trace: Q.has('trace') ? trace : undefined };
+      out[v][name] = { frames: dts.length, dt: [f1(d.avg), f1(d.p95), f1(d.max)], late: dts.filter(x => x > 20).length, work: [f1(w.avg), f1(w.p95), f1(w.max)], trace: Q.has('trace') && name.includes(g('trace')) ? trace.filter((r, i) => !i || r[1] !== trace[i - 1][1]) : undefined };
     }
   }
   document.getElementById('stage').innerHTML = '';
@@ -205,8 +206,8 @@ async function mixed() {
     jobs.push((async () => {
       const a = await app(v, at[0], at[1], sc, w, h, !!dark);
       for (const k of prep.split(',')) if (PREP[k]) { PREP[k](a); await wait(520); }
-      const [s, t] = a.win.T.chart() ? range(a) : [0, 0];
-      pose(a, s + t * p, 4000); await wait(500); pose(a, s + t * p, 4000); await raf(); await raf(); a.win.T.stop();
+      await wait(400); const at2 = () => { const [s, t] = a.win.T.chart() ? range(a) : [0, 0]; return s + t * p; };
+      pose(a, at2(), 4000); await wait(500); pose(a, at2(), 4000); await raf(); await raf(); a.win.T.stop();
     })());
   }
   await Promise.all(jobs); await wait(600);
