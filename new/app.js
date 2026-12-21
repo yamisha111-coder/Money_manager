@@ -502,22 +502,38 @@ function drawRing(chart, progress, open, shape) {
     from: find(low) - .003, to: find(high) + .006, a: point(find(from)), b: point(find(to)),
     colors: [0, 1].map(i => cssRgb(blendRgb(ring[i], line[i], thin))),
   }));
+  // Верхняя и нижняя половины овала красятся порознь: когда он почти плоский, они лежат рядом.
+  const seam = Math.max(y, top + .0075 * size + .5);
   const colour = (c, d, width) => {
     c.globalCompositeOperation = 'source-atop';
-    for (const { from, to, a, b, colors } of paints) {
-      const paint = c.createLinearGradient(...a, ...b);
-      colors.forEach((x, i) => paint.addColorStop(i, x));
-      c.strokeStyle = paint; stroke(c, from, to, d, width);
+    for (const [low, high, edge, height] of [[-1, .25, seam, size], [.75, 2, seam, size], [.25, .75, seam - 2 * size, 2 * size]]) {
+      c.save(); c.beginPath(); c.rect(-2 * RING_PAD, edge, size + 4 * RING_PAD, height); c.clip();
+      for (const x of paints) {
+        const from = Math.max(x.from, low - .01), to = Math.min(x.to, high + .01);
+        if (from >= to) continue;
+        const paint = c.createLinearGradient(...x.a, ...x.b);
+        x.colors.forEach((color, i) => paint.addColorStop(i, color));
+        c.strokeStyle = paint; stroke(c, from, to, d, width);
+      }
+      c.restore();
     }
   };
-  // Нижний край овала поднимается под суммой, поэтому по пути становится прозрачнее.
+  // Нижний край овала поднимается позади суммы, поэтому по пути становится прозрачнее,
+  // а под самими буквами почти исчезает.
   const soften = (c, power) => {
     if (power <= 0) return;
-    const from = Math.max(y, top + .0075 * size + .5), to = Math.max(from + 1, y + .75 * b);
-    const paint = c.createLinearGradient(0, from, 0, to);
+    const paint = c.createLinearGradient(0, seam, 0, Math.max(seam + 1, y + .75 * b));
     paint.addColorStop(0, '#0000'); paint.addColorStop(1, `rgba(0,0,0,${power})`);
     c.globalCompositeOperation = 'destination-out'; c.fillStyle = paint;
-    c.fillRect(-2 * RING_PAD, from, size + 4 * RING_PAD, size);
+    c.fillRect(-2 * RING_PAD, seam, size + 4 * RING_PAD, size);
+    const scale = 1 - .22 * open, middle = chart.textY - progress * chart.travel / 2, blur = 14;
+    for (const { width, dy, height } of chart.words) {
+      const w = width * scale / 2, h = height * scale / 2, cy = middle + dy * scale, from = Math.max(seam, cy - h - 3), to = cy + h + 3;
+      if (from >= to) continue;
+      const side = c.createLinearGradient(size / 2 - w - blur, 0, size / 2 + w + blur, 0), k = blur / (2 * w + 2 * blur);
+      [[0, 0], [k, .7], [1 - k, .7], [1, 0]].forEach(([at, v]) => side.addColorStop(at, `rgba(0,0,0,${v})`));
+      c.fillStyle = side; c.fillRect(size / 2 - w - blur, from, 2 * (w + blur), to - from);
+    }
   };
   for (const { el, c, place } of ringLayers) {
     c.setTransform(1, 0, 0, 1, 0, 0); c.globalCompositeOperation = 'source-over';
@@ -589,6 +605,9 @@ function linkFold(chart) {
   const { size, travel, lineY } = chart, rise = size / 2 - chart.radius - lineY;
   follow(chart, chart.dial, p => ({ transform: `translateY(${p * travel - rise * foldOpen(p)}px)` }));
   follow(chart, chart.ambient, p => ({ opacity: 1 - easeBetween(p, .06, .9) }));
+  // Рассеянный свет сплющивается вместе с кольцом от той же верхней точки.
+  chart.diffuse.style.transformOrigin = `50% ${size / 2 - chart.radius - chart.diffuse.offsetTop}px`;
+  follow(chart, chart.diffuse, p => ({ transform: `scaleY(${1 - .92 * foldOpen(p)})` }));
   follow(chart, chart.center, p => ({ transform: `translateY(${p * travel / 2}px) scale(${1 - .22 * foldOpen(p)})` }));
   follow(chart, chart.svg, p => ({ opacity: easeBetween(p, .2, .95), transform: `translateY(${lineY - .34 * size + .16 * size * (1 - foldOpen(p))}px) scaleX(${mix(.86, 1, foldOpen(p))})` }));
   follow(chart, chart.header, p => ({ opacity: easeBetween(p, .42, .92) }), '::before');
@@ -610,6 +629,7 @@ function drawFold() {
   if (drawn) drawRing(chart, progress, open, shape);
   ringLayers.forEach(({ el }) => { el.style.visibility = drawn ? 'visible' : 'hidden'; });
   chart.ring.style.visibility = chart.near.style.visibility = drawn ? 'hidden' : '';
+  chart.center.style.zIndex = drawn && progress < 1 ? 3 : ''; // кромка овала проходит позади суммы
 
   // Значки едут вместе со своим местом на кольце. Те, что летят от кольца,
   // тают по пути, над линией появляются свои.
@@ -676,6 +696,14 @@ function measureFold() {
     if (x.from - before > 1e-5) chart.gaps.push({ mid, part: x.from - before });
   });
   chart.pieces[chart.pieces.length - 1].high = 1;
+  // Строки суммы в центре кольца: их место нужно, чтобы кромка овала не зачёркивала цифры.
+  const lines = [...chart.center.children], middle = chart.center.offsetHeight / 2;
+  chart.textY = chart.size / 2;
+  chart.words = lines.map(el => {
+    const range = document.createRange(); range.selectNodeContents(el);
+    const box = range.getBoundingClientRect(), scale = chart.center.getBoundingClientRect().width / chart.center.offsetWidth || 1;
+    return { width: box.width / scale, dy: el.offsetTop + el.offsetHeight / 2 - middle, height: .72 * el.offsetHeight };
+  });
   if (chart.ticks) chart.ticks.box.style.transform = `translateY(${chart.lineY - .34 * chart.size}px)`;
   chart.timeline = !reduced.matches && 'ScrollTimeline' in self ? new ScrollTimeline({ source: scroller, axis: 'block' }) : null;
   sizeRing(chart);
@@ -713,7 +741,7 @@ function bindFold() {
   foldObserver.observe($('#view'));
 }
 function bindDial(chart, dial) {
-  Object.assign(chart, { dial, ring: $('.ring', dial), ambient: $('.ambient', dial), near: $('.halo:not(.diffuse)', dial) });
+  Object.assign(chart, { dial, ring: $('.ring', dial), ambient: $('.ambient', dial), near: $('.halo:not(.diffuse)', dial), diffuse: $('.halo.diffuse', dial) });
 }
 
 // Доводкой до кольца или линии занимается сам браузер (scroll-snap), здесь только рисунок.
