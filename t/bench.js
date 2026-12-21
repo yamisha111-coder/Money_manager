@@ -123,7 +123,7 @@ async function runGesture(a, S0, gest, tail = 900) {
         if (t >= gest.drag.ms) { touch('touchend', sc.scrollTop); phase = gest.after ? 'after' : 'free'; from = now; if (!gest.after) mute = false; }
       } else if (phase === 'after') {
         sc.scrollTop = S0 + gest.after.y(Math.min(t, gest.after.ms));
-        if (t >= gest.after.ms) { phase = 'free'; from = now; mute = false; }
+        if (t >= gest.after.ms) { phase = 'free'; from = now; mute = false; sc.dispatchEvent(new win.Event('scrollend')); }
       } else if (t > tail) return done();
       win.requestAnimationFrame(tick);
     };
