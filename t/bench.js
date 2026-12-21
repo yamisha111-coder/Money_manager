@@ -193,31 +193,39 @@ function filmAt(v, t) {
   }
   return p;
 }
+// Кадры по долям сворачивания (гуще у краёв) и несколько фаз покоя, чтобы значки летали.
+const FILM = [];
+for (const v of ['v5', 'new']) {
+  for (let i = 0; i < 48; i++) { const x = i / 47; FILM.push([v, +(.5 - .5 * Math.sin(Math.PI * (.5 - x)) * .55 - (.5 - x) * .45).toFixed(4), 6000]); }
+  for (const p of [0, 1]) for (let k = 1; k <= 7; k++) FILM.push([v, p, p ? 6000 + 250 * k : 6000 - 250 * k]);
+}
 async function film() {
-  const crop = +g('crop', 410), cw = W * SC, ch = crop * SC, per = Math.floor(1900 / cw), rows = Math.floor(innerHeight / ch), N = per * rows, FPS = 30, total = +g('n', 153);
-  const queue = []; for (let i = 0; i < total; i++) for (const v of ['v5', 'new']) queue.push([v, i]);
-  // Ячейки поровну: в каждой пачке первая половина v5, вторая новая.
-  const half = Math.floor(N / 2), cells = [];
-  for (let i = 0; i < half * 2; i++) {
-    const v = i < half ? 'v5' : 'new', a = await app(v, (i % per) * cw, Math.floor(i / per) * ch);
-    a.f.parentElement.style.height = ch + 'px';
-    a.win.performance.now = () => 0; a.win.T.render(); await wait(150); a.win.T.render(); cells.push([v, a]);
+  const crop = +g('crop', 440), per = 5, N = per * 2, hold = +g('hold', 7000), cells = [];
+  for (let i = 0; i < N; i++) {
+    const pair = [];
+    for (const v of ['v5', 'new']) {
+      const a = await app(v, (i % per) * W, Math.floor(i / per) * crop, 1);
+      a.f.parentElement.style.height = crop + 'px'; a.f.parentElement.style.visibility = 'hidden';
+      a.win.performance.now = () => 0; a.win.T.render(); await wait(120); a.win.T.render(); pair.push(a);
+    }
+    cells.push(pair);
   }
-  const label = document.createElement('p'); label.style.cssText = 'position:fixed;right:2px;bottom:0;margin:0;font:12px monospace;background:#fff'; document.body.append(label);
-  const show = async b => {
+  const label = document.createElement('p'); label.style.cssText = `position:fixed;left:4px;top:${crop * 2 + 2}px;margin:0;font:13px monospace;background:#fff;padding:1px 4px`; document.body.append(label);
+  for (let b = +g('b', 0); b < Math.ceil(FILM.length / N); b++) {
     label.textContent = 'wait';
     for (let k = 0; k < 2; k++) {
-      cells.forEach(([v, a], i) => {
-        const n = Math.min(total - 1, b * half + i % half), t = n * 1000 / FPS, [s, tr] = range(a);
-        a.win.performance.now = () => 4000 + t;
-        pose(a, s + tr * filmAt(v, t), 4000 + t);
+      cells.forEach((pair, i) => {
+        const [v, p, ms] = FILM[Math.min(FILM.length - 1, b * N + i)], a = pair[v === 'v5' ? 0 : 1], [s, tr] = range(a);
+        pair.forEach(x => { x.f.parentElement.style.visibility = x === a ? 'visible' : 'hidden'; });
+        a.win.performance.now = () => ms;
+        pose(a, s + tr * p, ms);
       });
-      await raf(); await raf();
+      await raf(); await raf(); await wait(120);
     }
-    label.textContent = `пачка ${b} по ${half}, сетка ${per}x${rows}, ячейка ${cw}x${ch}`;
-  };
-  let b = +g('b', 0); await show(b);
-  addEventListener('keydown', e => { if (e.key === 'n') show(++b); });
+    label.textContent = `пачка ${b} из ${Math.ceil(FILM.length / N)}`;
+    await wait(hold);
+  }
+  label.textContent = 'конец';
 }
 // Настоящая прокрутка браузера: клавиши и плавный scrollTo с работающим scroll-snap.
 async function live() {
