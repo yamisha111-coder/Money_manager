@@ -449,11 +449,11 @@ const DROP = Array.from({ length: 41 }, (_, i) => (1 + Math.cos(Math.PI * i / 40
 function foldShape(chart, open, wave = 0) {
   const { size, radius, lineY, span } = chart, x0 = size / 2, last = open >= .9995;
   const top = mix(x0 - radius, lineY, easeBetween(open, 0, .5)), depth = last ? 0 : 2 * radius * (1 - open);
-  const wide = last ? span : span * easeBetween(open, .03, .78), bell = last ? 1 : easeBetween(open, .08, .52);
-  const lift = mix(.5, 1.2, easeBetween(open, 0, .4)), peak = lift / (lift + .5), norm = radius * (1 - .12 * open) / (peak ** lift * (1 - peak) ** .5);
+  const wide = last ? span : span * easeBetween(open, .04, .6), bell = last ? 1 : easeBetween(open, .26, .72);
+  const lift = mix(.5, 1.35, easeBetween(open, 0, .36)), peak = lift / (lift + .5), norm = radius * (1 - .12 * open) / (peak ** lift * (1 - peak) ** .5);
   // Ширина капли на глубине v: круг с вытянутым верхом, тонкие усы у линии и пологий колокол.
   const reach = v => norm * v ** lift * Math.sqrt(1 - v) * (1 - bell)
-    + wide * (Math.exp(-v / .045) * (1 - v) * (1 - bell) + bell * Math.sqrt(Math.log(.02 + .98 * v) / Math.log(.02)));
+    + wide * (Math.exp(-v / .03) * (1 - v) * (1 - bell) + bell * Math.sqrt(Math.log(.02 + .98 * v) / Math.log(.02)));
   const sway = x => wave * Math.exp(-((x / (.42 * span)) ** 2));
   const xs = [], ys = [], left = DROP.map(v => [reach(v), top + v * depth]);
   left[left.length - 1][0] = wide;
@@ -545,7 +545,7 @@ function drawRing(chart, progress, open, shape) {
   const blendAll = soft => {
     const paint = soft.createLinearGradient(half - wide, 0, half + wide, 0);
     paints.forEach(({ colors }, i) => {
-      const { low, high } = chart.pieces[i], k = Math.min(.03, (high - low) / 2);
+      const { low, high } = chart.pieces[i], k = Math.min(.06, (high - low) / 2);
       paint.addColorStop(low + k, colors[0]); paint.addColorStop(high - k, colors[1]);
     });
     return paint;
@@ -602,7 +602,7 @@ function drawRing(chart, progress, open, shape) {
   bands(soft, glow.halo, 1 - easeBetween(progress, .08, .8), mix(1, .4, thin));
   bands(soft, glow.shine, easeBetween(progress, .3, .95), 1);
   // Внутри капли лёгкая заливка: видно, что это жидкость, а не проволока.
-  const body = .2 * easeBetween(open, .06, .4);
+  const body = .22 * easeBetween(open, .06, .35) * (1 - .6 * easeBetween(open, .45, .9));
   if (body > 0 && depth > 1) { soft.globalAlpha = body; soft.beginPath(); trace(soft, 0, 1); soft.fill(); soft.globalAlpha = 1; }
   colour(soft, 0, 1.1 * size);
   soften(soft, fade);
