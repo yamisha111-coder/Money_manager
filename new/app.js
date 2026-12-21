@@ -481,7 +481,7 @@ function sizeRing(chart) {
 
 // Блик вдоль дуги: где середина (от -1 до 1 по линии), какой ширины и какой силы.
 function crest(chart, p) {
-  const power = easeBetween(p, .06, .3) * (1 - easeBetween(p, .5, 1));
+  const power = easeBetween(p, .06, .3) * (1 - easeBetween(p, .42, .9));
   return power > .01 ? [[0, mix(.16, 1.3, easeBetween(p, .1, 1)), power]] : [];
 }
 function drawRing(chart, p, shape, lights = crest(chart, p)) {
@@ -524,8 +524,8 @@ function drawRing(chart, p, shape, lights = crest(chart, p)) {
   };
 
   if (!closed && turn < 1) soft.lineCap = 'round';
-  bands(soft, glow.halo, 1 - easeBetween(p, .08, .8), mix(1, .4, thin));
-  bands(soft, glow.shine, easeBetween(p, .3, .95), 1);
+  bands(soft, glow.halo, 1 - .9 * easeBetween(p, .3, .95), mix(1, .5, thin));
+  bands(soft, glow.shine, easeBetween(p, .08, .5), 1);
   soft.lineCap = 'butt';
   colour(soft, 0, .6 * size);
   light(soft, 1.2, .5);
@@ -534,6 +534,13 @@ function drawRing(chart, p, shape, lights = crest(chart, p)) {
   if (body > .004) {
     soft.globalCompositeOperation = 'destination-over'; soft.globalAlpha = body; soft.fillStyle = chart.paper;
     soft.beginPath(); trace(soft, 0, 1); soft.fill(); soft.globalAlpha = 1;
+  }
+  // На гребне свет выходит из-за горизонта: снаружи он ярче, внутри его прикрывает тело круга.
+  for (const [at, wide, level] of lights) {
+    const w = mix(.34, .8, Math.min(1, wide)) * size, h = .15 * size, glow = soft.createRadialGradient(0, 0, 0, 0, 0, 1);
+    for (const [k, a] of [[0, .5], [.25, .28], [.55, .08], [1, 0]]) glow.addColorStop(k, `rgba(255,255,255,${(a * level * chart.glint).toFixed(3)})`);
+    soft.save(); soft.globalCompositeOperation = 'destination-over'; soft.translate(half + at * span, top); soft.scale(w, h);
+    soft.fillStyle = glow; soft.fillRect(-1, -1, 2, 2); soft.restore();
   }
 
   // Мягкая полоса кольца не гаснет, а постепенно сужается до толщины линии.
@@ -610,7 +617,10 @@ function linkFold(chart) {
   chart.links = []; chart.manual = [];
   const { size, travel, lineY } = chart, rise = size / 2 - chart.radius - lineY;
   follow(chart, chart.dial, p => ({ transform: `translateY(${p * travel - rise * ringRise(p)}px)` }));
-  follow(chart, chart.ambient, p => ({ opacity: 1 - easeBetween(p, .06, .9) }));
+  // Рассеянный свет растёт вместе с кругом от той же верхней точки, тёмная середина тоже.
+  chart.diffuse.style.transformOrigin = `50% ${size / 2 - chart.radius - chart.diffuse.offsetTop}px`;
+  follow(chart, chart.diffuse, p => ({ transform: `scale(${Math.min(2.6, (1 - Math.min(p, .9)) ** -RING_GROWTH)})` }));
+  follow(chart, chart.ambient, p => ({ opacity: 1 - easeBetween(p, .1, .8) }));
   follow(chart, chart.center, p => ({ transform: `translateY(${p * travel / 2}px) scale(${1 - .22 * foldOpen(p)})` }));
   follow(chart, chart.svg, p => ({ opacity: easeBetween(p, .2, .95), transform: `translateY(${lineY - .34 * size + .16 * size * (1 - foldOpen(p))}px) scaleX(${mix(.86, 1, foldOpen(p)) * chart.span / (.47 * size)})` }));
   follow(chart, chart.header, p => ({ opacity: easeBetween(p, .42, .92) }), '::before');
@@ -763,7 +773,7 @@ function bindFold() {
   foldObserver.observe($('#view'));
 }
 function bindDial(chart, dial) {
-  Object.assign(chart, { dial, ring: $('.ring', dial), ambient: $('.ambient', dial), near: $('.halo:not(.diffuse)', dial) });
+  Object.assign(chart, { dial, ring: $('.ring', dial), ambient: $('.ambient', dial), near: $('.halo:not(.diffuse)', dial), diffuse: $('.halo.diffuse', dial) });
 }
 
 // Доводкой до кольца или линии занимается сам браузер (scroll-snap), здесь только рисунок.
