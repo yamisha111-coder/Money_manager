@@ -53,7 +53,7 @@ async function app(v, x, y, sc = SC, w = W, h = H, dark = DARK) {
   const inject = code => { const s = doc.createElement('script'); s.textContent = code; doc.body.append(s); s.remove(); };
   if (Q.has('dpr')) Object.defineProperty(win, 'devicePixelRatio', { get: () => +Q.get('dpr') });
   win.addEventListener('error', e => say(v + ' ERR ' + e.message + ' ' + e.lineno));
-  inject('window.T = { S, render: () => render(), draw: () => drawFold(), wave: w => typeof ripple === "function" && drawRing(chartMotion, 1, 1, foldShape(chartMotion, 1, w)), chart: () => chartMotion, stop: () => typeof stopFoldSnap === "function" && chartMotion && stopFoldSnap(chartMotion) }');
+  inject('window.T = { S, render: () => render(), draw: () => drawFold(), wave: w => typeof ripple === "function" && drawRing(chartMotion, 1, 1, foldShape(chartMotion, 1, w)), calm: () => { if (typeof ripple === "function") ripple = () => {}; }, chart: () => chartMotion, stop: () => typeof stopFoldSnap === "function" && chartMotion && stopFoldSnap(chartMotion) }');
   for (let i = 0; i < 200 && !(win.T.S.tab && doc.querySelector('#view, .orb')); i++) await wait(25);
   await doc.fonts.ready; win.T.render(); await raf();
   return { f, win, doc, inject, sc: doc.querySelector('#app') };
@@ -228,6 +228,30 @@ async function film() {
   }
   label.textContent = 'конец';
 }
+// Кадры одной версии крупно: доли сворачивания, покой на обоих концах и волна на линии.
+const CLIP = [];
+for (let i = 0; i < 48; i++) { const x = i / 47; CLIP.push([+(.5 - .5 * Math.sin(Math.PI * (.5 - x)) * .55 - (.5 - x) * .45).toFixed(4), 6000]); }
+for (const p of [0, 1]) for (let k = 1; k <= 7; k++) CLIP.push([p, p ? 6000 + 250 * k : 6000 - 250 * k]);
+for (let i = 0; i < 10; i++) CLIP.push([1, 6000, +(-3.6 + .6 * i).toFixed(1)]);
+async function clip() {
+  const sc = 4 / 3, crop = 372, N = 8, hold = +g('hold', 5000), v = g('v', 'new');
+  const cells = await Promise.all(Array.from({ length: N }, async (_, i) => {
+    const a = await app(v, (i % 4) * W * sc, Math.floor(i / 4) * crop * sc, sc, W, H, !!g('dark'));
+    a.f.parentElement.style.height = crop * sc + 'px'; a.win.T.calm();
+    a.win.performance.now = () => 0; a.win.T.render(); await wait(150); a.win.T.render(); return a;
+  }));
+  const label = document.createElement('p'); label.style.cssText = 'position:fixed;left:0;bottom:0;margin:0;font:6px monospace;opacity:.02'; document.body.append(label);
+  for (let b = +g('b', 0); b * N < CLIP.length; b++) {
+    const jobs = cells.map((a, i) => [a, ...CLIP[Math.min(CLIP.length - 1, b * N + i)]]);
+    for (let k = 0; k < 2; k++) {
+      for (const [a, p, ms, w] of jobs) { const [s, tr] = range(a); a.win.performance.now = () => ms; pose(a, s + tr * p, ms); }
+      for (let n = 0; n < 3; n++) { await raf(); cells.forEach(a => a.win.T.stop()); }
+      await wait(80);
+      for (const [a, , , w] of jobs) if (w !== undefined) a.win.T.wave(w);
+    }
+    await wait(150); label.textContent = `пачка ${b}.`; await wait(hold);
+  }
+}
 // Настоящая прокрутка браузера: клавиши и плавный scrollTo с работающим scroll-snap.
 async function live() {
   const v = g('v', 'new'), a = await app(v, 0, 0), [S0, T] = range(a), sc = a.sc, log = [];
@@ -275,7 +299,7 @@ async function nums() {
   }
   STAGE.innerHTML = ''; say(out.join('\n'));
 }
-const MODES = { grid, caps, perf, film, live, mixed, nums };
+const MODES = { clip, grid, caps, perf, film, live, mixed, nums };
 const say = t => { const o = document.getElementById('out'); o.style.display = 'block'; o.textContent += t + '\n'; };
 addEventListener('error', e => say('ERR ' + e.message)); addEventListener('unhandledrejection', e => say('REJ ' + (e.reason && e.reason.stack || e.reason)));
 (async () => { if (g('m') !== 'caps') await seed(); await MODES[g('m', 'grid')](); document.title = 'ГОТОВО'; const r = document.getElementById('ready'); r.hidden = false; r.textContent = 'ready'; r.style.cssText = 'position:fixed;right:0;bottom:0;font-size:8px;opacity:.01'; })();
