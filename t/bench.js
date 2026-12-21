@@ -4,6 +4,10 @@ const Q = new URLSearchParams(location.search);
 const g = (k, d) => Q.get(k) ?? d;
 const W = +g('w', 360), H = +g('h', 780), SC = +g('s', .5), DARK = g('dark', '0') === '1';
 const MODE = g('m', 'grid');
+const STAGE = document.createElement('div');
+{ const host = document.getElementById('stage'), root = host.attachShadow({ mode: 'closed' });
+  root.innerHTML = '<style>.cell{position:absolute;overflow:hidden;background:#fff}iframe{border:0;transform-origin:0 0;display:block}.stage{position:relative;width:100vw;height:100vh;overflow:hidden}</style>';
+  STAGE.className = 'stage'; root.append(STAGE); }
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const raf = () => new Promise(r => requestAnimationFrame(r));
 
@@ -40,7 +44,7 @@ async function app(v, x, y, sc = SC, w = W, h = H, dark = DARK) {
   const c = document.createElement('div'); c.className = 'cell';
   c.style.cssText = `left:${x}px;top:${y}px;width:${w * sc}px;height:${h * sc}px`;
   const f = document.createElement('iframe'); f.width = w; f.height = h; f.style.transform = `scale(${sc})`;
-  f.src = `../${v}/index.html`; c.append(f); document.getElementById('stage').append(c);
+  f.src = `../${v}/index.html`; c.append(f); STAGE.append(c);
   await new Promise(r => { f.onload = r; });
   const win = f.contentWindow, doc = f.contentDocument;
   const st = doc.querySelector('style');
@@ -147,7 +151,7 @@ const stat = list => { const s = [...list].sort((a, b) => a - b), q = p => s[Mat
 async function perf() {
   const out = {}, reps = +g('reps', 3), f1 = x => +x.toFixed(1), only = g('only');
   for (const v of g('v', 'v5,new').split(',')) {
-    document.getElementById('stage').innerHTML = '';
+    STAGE.innerHTML = '';
     const a = await app(v, 0, 0), [S0, T] = range(a); let drawMs = [], realDraw = a.win.CanvasRenderingContext2D; a.sc.style.scrollSnapType = 'none'; await wait(900);
     out[v] = {};
     for (const [name, gest] of Object.entries(gestures(T, v !== 'v5'))) {
@@ -162,17 +166,58 @@ async function perf() {
       out[v][name] = { frames: dts.length, dt: [f1(d.avg), f1(d.p95), f1(d.max)], late: dts.filter(x => x > 20).length, work: [f1(w.avg), f1(w.p95), f1(w.max)], trace: Q.has('trace') && name.includes(g('trace')) ? trace.filter((r, i) => !i || r[1] !== trace[i - 1][1]) : undefined };
     }
   }
-  document.getElementById('stage').innerHTML = '';
+  STAGE.innerHTML = '';
   say(JSON.stringify(out));
 }
-// Обе версии в одном кадре: кадры по расписанию «время, доля сворачивания».
+// Кадры для видео: обе версии в одних и тех же жестах, 30 кадров в секунду.
+// Для v5 взята запись настоящего прогона (время, доля), вместе с её пропущенными кадрами.
+const REC = {
+  v5: {
+    flick: [[0,0],[33,.016],[67,.038],[83,.124],[133,.168],[167,.238],[217,.319],[250,.4],[283,.443],[300,.47],[350,.486],[367,.514],[383,.524],[400,.53],[417,.535],[433,.541],[450,.546],[467,.551],[500,.557],[533,.562],[567,.568],[617,.573],[733,.578],[767,.584],[783,.595],[800,.616],[817,.643],[867,.676],[883,.789],[900,.827],[933,.865],[950,.93],[967,.957],[983,.978],[1000,.995],[1017,1]],
+    back: [[0,1],[33,.984],[50,.962],[67,.914],[83,.865],[100,.816],[133,.768],[150,.741],[167,.703],[183,.67],[200,.638],[217,.611],[233,.589],[250,.568],[267,.551],[283,.535],[300,.519],[350,.508],[367,.481],[383,.476],[433,.465],[450,.454],[467,.449],[483,.443],[517,.438],[550,.432],[617,.427],[717,.422],[800,.416],[833,.384],[867,.324],[883,.292],[917,.211],[1000,.043],[1033,.005],[1050,0]],
+    slow: [[0,0],[67,.005],[83,.011],[117,.016],[150,.027],[167,.043],[200,.054],[233,.076],[267,.097],[283,.124],[300,.141],[317,.157],[400,.173],[433,.259],[483,.297],[517,.357],[567,.395],[617,.459],[650,.519],[683,.562],[700,.605],[717,.622],[750,.643],[767,.681],[783,.703],[800,.724],[817,.741],[833,.757],[850,.778],[867,.795],[883,.811],[900,.827],[917,.843],[933,.859],[950,.876],[967,.886],[983,.903],[1000,.914],[1017,.924],[1033,.935],[1050,.946],[1067,.957],[1083,.968],[1100,.973],[1117,.978],[1133,.984],[1150,.989],[1167,.995],[1183,1]],
+  },
+};
+function filmAt(v, t) {
+  const plan = [['flick', 400, 0], ['back', 1900, 1], ['slow', 3400, 0]];
+  let p = 0;
+  for (const [name, start, from] of plan) {
+    if (t < start) return p;
+    const dt = t - start;
+    if (v === 'v5') p = REC.v5[name].reduce((q, [x, y]) => (x <= dt ? y : q), from);
+    else {
+      const { drag, after } = gestures(1, true)[{ flick: 'смахнул вниз', back: 'назад к кольцу', slow: 'медленно вниз' }[name]];
+      p = dt <= drag.ms ? drag.y(dt) : after ? after.y(Math.min(after.ms, dt - drag.ms)) : 1;
+    }
+    p = clamp(p);
+  }
+  return p;
+}
 async function film() {
-  const at = JSON.parse(g('at')), cw = W * SC, ch = H * SC, per = Math.floor(innerWidth / cw);
-  await Promise.all(at.map(async ([v, p, ms], i) => {
-    const a = await app(v, (i % per) * cw, Math.floor(i / per) * ch), [s, t] = range(a);
-    pose(a, s + t * p, ms); await wait(500); pose(a, s + t * p, ms); await raf(); await raf(); a.win.T.stop();
-  }));
-  await wait(600);
+  const crop = +g('crop', 410), cw = W * SC, ch = crop * SC, per = Math.floor(1900 / cw), rows = Math.floor(innerHeight / ch), N = per * rows, FPS = 30, total = +g('n', 153);
+  const queue = []; for (let i = 0; i < total; i++) for (const v of ['v5', 'new']) queue.push([v, i]);
+  // Ячейки поровну: в каждой пачке первая половина v5, вторая новая.
+  const half = Math.floor(N / 2), cells = [];
+  for (let i = 0; i < half * 2; i++) {
+    const v = i < half ? 'v5' : 'new', a = await app(v, (i % per) * cw, Math.floor(i / per) * ch);
+    a.f.parentElement.style.height = ch + 'px';
+    a.win.performance.now = () => 0; a.win.T.render(); await wait(150); a.win.T.render(); cells.push([v, a]);
+  }
+  const label = document.createElement('p'); label.style.cssText = 'position:fixed;right:2px;bottom:0;margin:0;font:12px monospace;background:#fff'; document.body.append(label);
+  const show = async b => {
+    label.textContent = 'wait';
+    for (let k = 0; k < 2; k++) {
+      cells.forEach(([v, a], i) => {
+        const n = Math.min(total - 1, b * half + i % half), t = n * 1000 / FPS, [s, tr] = range(a);
+        a.win.performance.now = () => 4000 + t;
+        pose(a, s + tr * filmAt(v, t), 4000 + t);
+      });
+      await raf(); await raf();
+    }
+    label.textContent = `пачка ${b} по ${half}, сетка ${per}x${rows}, ячейка ${cw}x${ch}`;
+  };
+  let b = +g('b', 0); await show(b);
+  addEventListener('keydown', e => { if (e.key === 'n') show(++b); });
 }
 // Настоящая прокрутка браузера: клавиши и плавный scrollTo с работающим scroll-snap.
 async function live() {
@@ -196,7 +241,7 @@ async function live() {
   sc.scrollTo({ top: S0 + T, behavior: 'smooth' }); await settle(); click('[data-act=next]'); await wait(700); log.push(['вперёд на линии', a.doc.querySelector('h1').innerText, top(), a.win.T.chart().progress]);
   click('[data-tab=ops]'); await wait(300); log.push(['операции', sc.scrollTop, getComputedStyle(sc).scrollSnapType]);
   click('[data-tab=home]'); await wait(500); log.push(['главная', sc.scrollTop, a.win.T.chart().progress, 'привязок', a.doc.getAnimations().filter(x => x.timeline !== a.doc.timeline).length]);
-  document.getElementById('stage').innerHTML = ''; say(log.map(x => x.join(' ')).join('\n'));
+  STAGE.innerHTML = ''; say(log.map(x => x.join(' ')).join('\n'));
 }
 async function mixed() {
   let x = 0, y = 0, line = 0; const jobs = [];
@@ -219,7 +264,7 @@ async function nums() {
     await wait(500); const [s, t] = range(a), sc = a.sc; sc.scrollTo({ top: s + t, behavior: 'instant' }); await wait(300);
     out.push([v, w, h, prep, 'start', s, 'travel', t, 'max', sc.scrollHeight - sc.clientHeight, 'sh', sc.scrollHeight, 'top', sc.scrollTop, 'p', a.win.T.chart().progress].join(' '));
   }
-  document.getElementById('stage').innerHTML = ''; say(out.join('\n'));
+  STAGE.innerHTML = ''; say(out.join('\n'));
 }
 const MODES = { grid, caps, perf, film, live, mixed, nums };
 const say = t => { const o = document.getElementById('out'); o.style.display = 'block'; o.textContent += t + '\n'; };
