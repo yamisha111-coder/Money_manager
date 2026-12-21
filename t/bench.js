@@ -35,7 +35,7 @@ async function seed() {
   d.close();
 }
 // Рамка с приложением. inject выполняет код в общей области видимости скриптов приложения.
-async function app(v, x, y, sc = SC, w = W, h = H) {
+async function app(v, x, y, sc = SC, w = W, h = H, dark = DARK) {
   const c = document.createElement('div'); c.className = 'cell';
   c.style.cssText = `left:${x}px;top:${y}px;width:${w * sc}px;height:${h * sc}px`;
   const f = document.createElement('iframe'); f.width = w; f.height = h; f.style.transform = `scale(${sc})`;
@@ -43,7 +43,7 @@ async function app(v, x, y, sc = SC, w = W, h = H) {
   await new Promise(r => { f.onload = r; });
   const win = f.contentWindow, doc = f.contentDocument;
   const st = doc.querySelector('style');
-  let css = st.textContent.replace(/\(prefers-color-scheme: dark\)/g, DARK ? '(min-width: 0px)' : '(max-width: 0px)');
+  let css = st.textContent.replace(/\(prefers-color-scheme: dark\)/g, dark ? '(min-width: 0px)' : '(max-width: 0px)');
   st.textContent = css + '\n.app{scrollbar-width:none}.app::-webkit-scrollbar{display:none}';
   const inject = code => { const s = doc.createElement('script'); s.textContent = code; doc.body.append(s); s.remove(); };
   if (Q.has('dpr')) Object.defineProperty(win, 'devicePixelRatio', { get: () => +Q.get('dpr') });
@@ -197,7 +197,21 @@ async function live() {
   click('[data-tab=home]'); await wait(500); log.push(['главная', sc.scrollTop, a.win.T.chart().progress, 'привязок', a.doc.getAnimations().filter(x => x.timeline !== a.doc.timeline).length]);
   document.getElementById('stage').innerHTML = ''; say(log.map(x => x.join(' ')).join('\n'));
 }
-const MODES = { grid, caps, perf, film, live };
+async function mixed() {
+  let x = 0, y = 0, line = 0; const jobs = [];
+  for (const [v, p, prep = '', dark = 0, w = W, h = H, sc = SC] of JSON.parse(g('at'))) {
+    if (x + w * sc > innerWidth) { x = 0; y += line; line = 0; }
+    const at = [x, y]; x += w * sc; line = Math.max(line, h * sc);
+    jobs.push((async () => {
+      const a = await app(v, at[0], at[1], sc, w, h, !!dark);
+      for (const k of prep.split(',')) if (PREP[k]) { PREP[k](a); await wait(520); }
+      const [s, t] = a.win.T.chart() ? range(a) : [0, 0];
+      pose(a, s + t * p, 4000); await wait(500); pose(a, s + t * p, 4000); await raf(); await raf(); a.win.T.stop();
+    })());
+  }
+  await Promise.all(jobs); await wait(600);
+}
+const MODES = { grid, caps, perf, film, live, mixed };
 const say = t => { const o = document.getElementById('out'); o.style.display = 'block'; o.textContent += t + '\n'; };
 addEventListener('error', e => say('ERR ' + e.message)); addEventListener('unhandledrejection', e => say('REJ ' + (e.reason && e.reason.stack || e.reason)));
 (async () => { if (g('m') !== 'caps') await seed(); await MODES[g('m', 'grid')](); document.title = 'ГОТОВО'; const r = document.getElementById('ready'); r.hidden = false; r.textContent = 'ready'; r.style.cssText = 'position:fixed;right:0;bottom:0;font-size:8px;opacity:.01'; })();
