@@ -563,7 +563,7 @@ function drawRing(chart, p, shape, lights = crest(chart, p)) {
     sharp.globalAlpha = 1;
   }
 
-  // Низ круга гаснет раньше, чем дойдёт до плиток. На широком экране тают и бока, чтобы дуга не шла по списку.
+  // Низ круга гаснет раньше, чем дойдёт до плиток.
   const floor = chart.floor - p * chart.travel, dusk = easeBetween(p, 0, .07);
   if (dusk > 0 && p < 1) {
     const depth = Math.min(floor, top + mix(2.4, 1.6, easeBetween(p, .05, .2)) * radius), start = Math.max(top + 4, depth - mix(.9, 1.15, easeBetween(p, .05, .2)) * radius);
@@ -572,13 +572,6 @@ function drawRing(chart, p, shape, lights = crest(chart, p)) {
       const paint = c.createLinearGradient(0, start, 0, depth);
       for (let k = 0; k <= 4; k++) paint.addColorStop(k / 4, `rgba(0,0,0,${dusk * easeBetween(k / 4, 0, 1)})`);
       c.fillStyle = paint; c.fillRect(box[0], start, box[1], chart.bottom - start);
-      if (chart.wings) c.globalAlpha = easeBetween(p, .04, .3) * (1 - easeBetween(p, .6, .85));
-      if (chart.wings) for (const [x, w] of [[-side, chart.wings], [size + side, -chart.wings]]) {
-        const edge = c.createLinearGradient(x, 0, x + w, 0);
-        edge.addColorStop(0, '#000'); edge.addColorStop(1, '#0000');
-        c.fillStyle = edge; c.fillRect(Math.min(x, x + w), chart.sky, Math.abs(w), chart.bottom - chart.sky);
-      }
-      c.globalAlpha = 1;
     }
   }
   soft.globalCompositeOperation = 'destination-over';
@@ -589,6 +582,15 @@ function drawRing(chart, p, shape, lights = crest(chart, p)) {
     paint.addColorStop(0, chart.paper); paint.addColorStop(1, `${chart.paper}00`);
     soft.globalAlpha = body; soft.fillStyle = paint; soft.beginPath(); trace(soft, 0, 1); soft.fill(); soft.globalAlpha = 1;
   }
+  // На широком экране бока тают, чтобы дуга не шла по списку.
+  if (chart.wings) for (const c of [soft, sharp]) for (const [x, w] of [[-side, chart.wings], [size + side, -chart.wings]]) {
+    const edge = c.createLinearGradient(x, 0, x + w, 0);
+    edge.addColorStop(0, '#000'); edge.addColorStop(1, '#0000');
+    c.globalCompositeOperation = 'destination-out'; c.globalAlpha = easeBetween(p, .04, .3) * (1 - easeBetween(p, .6, .85));
+    c.fillStyle = edge; c.fillRect(Math.min(x, x + w), chart.sky, Math.abs(w), chart.bottom - chart.sky);
+    c.globalAlpha = 1;
+  }
+  soft.globalCompositeOperation = 'destination-over';
   // На гребне свет выходит из-за горизонта: снаружи он ярче, внутри его прикрывает тело круга.
   for (const [at, wide, level] of lights) {
     const w = mix(.34, .8, Math.min(1, wide)) * size, h = .15 * size, glow = soft.createRadialGradient(0, 0, 0, 0, 0, 1);
