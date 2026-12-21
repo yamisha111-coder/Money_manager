@@ -137,7 +137,7 @@ async function perf() {
   const out = {}, reps = +g('reps', 3), f1 = x => +x.toFixed(1), only = g('only');
   for (const v of g('v', 'v5,new').split(',')) {
     document.getElementById('stage').innerHTML = '';
-    const a = await app(v, 0, 0), [S0, T] = range(a); a.sc.style.scrollSnapType = 'none'; await wait(900);
+    const a = await app(v, 0, 0), [S0, T] = range(a); let drawMs = [], realDraw = a.win.CanvasRenderingContext2D; a.sc.style.scrollSnapType = 'none'; await wait(900);
     out[v] = {};
     for (const [name, gest] of Object.entries(gestures(T, v !== 'v5'))) {
       if (only && !name.includes(only)) continue;
