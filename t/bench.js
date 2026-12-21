@@ -163,7 +163,31 @@ async function film() {
   }));
   await wait(600);
 }
-const MODES = { grid, caps, perf, film };
+// Настоящая прокрутка браузера: клавиши и плавный scrollTo с работающим scroll-snap.
+async function live() {
+  const v = g('v', 'new'), a = await app(v, 0, 0), [S0, T] = range(a), sc = a.sc, log = [];
+  window.A = a; sc.tabIndex = -1; await wait(400);
+  const top = () => +(sc.scrollTop - S0).toFixed(1), settle = async () => { let p = -1, n = 0; for (let i = 0; i < 200 && n < 12; i++) { await raf(); const y = sc.scrollTop; n = Math.abs(y - p) < .1 ? n + 1 : 0; p = y; } return top(); };
+  log.push(['ход', T, 'макс', sc.scrollHeight - sc.clientHeight - S0]);
+  for (const y of [.2 * T, .45 * T, .6 * T, T - 10, T + 40, T + 90]) { sc.scrollTo({ top: S0 + y, behavior: 'instant' }); log.push(['scrollTo', Math.round(y), '→', await settle()]); }
+  sc.scrollTo({ top: 0, behavior: 'instant' }); await settle();
+  for (const d of [30, 60, 120, 60, -40, -60, -200]) { sc.scrollBy({ top: d, behavior: 'smooth' }); log.push(['scrollBy', d, '→', await settle()]); }
+  const an = a.doc.getAnimations().filter(x => x.timeline && x.timeline !== a.doc.timeline);
+  log.push(['привязок к прокрутке', an.length, an.map(x => x.playState).join()]);
+  sc.scrollTo({ top: 0, behavior: 'instant' }); await settle();
+  // нажатие на сектор, смена периода, вкладки
+  const orb = a.doc.querySelector('.orb'), r = orb.getBoundingClientRect(), mid = r.width / 2;
+  const tap = deg => orb.dispatchEvent(new a.win.MouseEvent('click', { bubbles: true, clientX: r.left + mid + .8 * mid * Math.sin(deg * Math.PI / 180), clientY: r.top + mid - .8 * mid * Math.cos(deg * Math.PI / 180) }));
+  tap(60); await wait(700); log.push(['сектор 60°', a.doc.querySelector('.orb .center').innerText.replace(/\n+/g, ' '), 'колец', a.doc.querySelectorAll('.dial').length]);
+  tap(60); await wait(700); log.push(['ещё раз', a.doc.querySelector('.orb .center').innerText.replace(/\n+/g, ' '), 'колец', a.doc.querySelectorAll('.dial').length]);
+  const click = q => a.doc.querySelector(q).click();
+  click('[data-act=prev]'); await wait(700); log.push(['назад', a.doc.querySelector('h1').innerText, a.doc.querySelector('.orb .center b').innerText, 'колец', a.doc.querySelectorAll('.dial').length, 'привязок', a.doc.getAnimations().filter(x => x.timeline !== a.doc.timeline).length]);
+  sc.scrollTo({ top: S0 + T, behavior: 'smooth' }); await settle(); click('[data-act=next]'); await wait(700); log.push(['вперёд на линии', a.doc.querySelector('h1').innerText, top(), a.win.T.chart().progress]);
+  click('[data-tab=ops]'); await wait(300); log.push(['операции', sc.scrollTop, getComputedStyle(sc).scrollSnapType]);
+  click('[data-tab=home]'); await wait(500); log.push(['главная', sc.scrollTop, a.win.T.chart().progress, 'привязок', a.doc.getAnimations().filter(x => x.timeline !== a.doc.timeline).length]);
+  document.getElementById('stage').innerHTML = ''; say(log.map(x => x.join(' ')).join('\n'));
+}
+const MODES = { grid, caps, perf, film, live };
 const say = t => { const o = document.getElementById('out'); o.style.display = 'block'; o.textContent += t + '\n'; };
 addEventListener('error', e => say('ERR ' + e.message)); addEventListener('unhandledrejection', e => say('REJ ' + (e.reason && e.reason.stack || e.reason)));
 (async () => { if (g('m') !== 'caps') await seed(); await MODES[g('m', 'grid')](); document.title = 'ГОТОВО'; const r = document.getElementById('ready'); r.hidden = false; r.textContent = 'ready'; r.style.cssText = 'position:fixed;right:0;bottom:0;font-size:8px;opacity:.01'; })();
