@@ -309,7 +309,7 @@ function expenseFlights(segs, total, flat, focus = null) {
     // По бокам больше места для полёта, сверху и снизу находятся кнопки.
     const rad = angle * Math.PI / 180;
     const reach = 51 + 6 * Math.sin(rad) ** 2 + 5 * Math.sin(2 * rad) ** 2;
-    // Линия идёт от 3 до 97 в viewBox и раскрывается из нижней точки.
+    // Место на линии от 0 до 1: кольцо раскрывается из нижней точки.
     const place = ((angle + 180) % 360) / 360;
     // Размер растёт с долей категории; мелкие доли вылетают реже.
     const size = (.8 + .45 * Math.sqrt(share)).toFixed(2), rare = !on && share < .08;
@@ -542,46 +542,47 @@ function drawRing(chart, progress, open, shape) {
   // капля целиком принимает цвета линии, в которую уходит.
   const seam = top + .0075 * size + .5, wash = easeBetween(open, .22, .62);
   // Свечение и заливка капли переливаются плавно, чёткие границы остаются только на линии.
-  const blendAll = soft => {
-    const paint = soft.createLinearGradient(half - wide, 0, half + wide, 0);
+  const blendAll = (c, reach = wide) => {
+    const paint = c.createLinearGradient(half - reach, 0, half + reach, 0);
     chart.glaze.forEach((color, i, all) => paint.addColorStop(i / (all.length - 1), color));
     return paint;
   };
-  const columns = (c, y, height, alpha) => {
+  const columns = (c, y, height, alpha, wider) => {
     if (alpha <= 0 || wide < 1) return;
+    const [low, high] = wider ? [box[0], box[0] + box[1]] : [half - wide, half + wide];
     c.globalAlpha = alpha;
-    if (c === soft) { c.fillStyle = blendAll(c); c.fillRect(open > .8 || alpha < 1 ? box[0] : half - wide, y, open > .8 || alpha < 1 ? box[1] : 2 * wide, height); c.globalAlpha = 1; return; }
-    for (const { x: [a, b], colors } of paints) {
-      const from = a <= half - wide + .01 ? (alpha < 1 || open > .8 ? -side : a) : a, to = b >= half + wide - .01 ? (alpha < 1 || open > .8 ? size + side : b) : b + .5;
-      const paint = c.createLinearGradient(a, 0, b, 0);
-      colors.forEach((color, i) => paint.addColorStop(i, color));
-      c.fillStyle = paint; c.fillRect(from, y, to - from, height);
+    if (c === soft) { c.fillStyle = blendAll(c); c.fillRect(low, y, high - low, height); }
+    else for (const piece of paints) {
+      const { x: [a, b], colors } = piece, from = a <= half - wide + .01 ? low : a, to = b >= half + wide - .01 ? high : b + .5;
+      if (!piece.fill) { piece.fill = c.createLinearGradient(a, 0, b, 0); colors.forEach((color, i) => piece.fill.addColorStop(i, color)); }
+      c.fillStyle = piece.fill; c.fillRect(from, y, to - from, height);
     }
     c.globalAlpha = 1;
   };
   const colour = (c, d, width) => {
     c.globalCompositeOperation = 'source-atop';
     if (wash < 1) for (const { from, to, a, b, colors } of paints) {
-      for (const [low, high] of [[-1, left], [right, 2]]) {
-        const start = Math.max(from, low), end = Math.min(to, high);
-        if (start >= end) continue;
-        const paint = c.createLinearGradient(...a, ...b);
-        colors.forEach((color, i) => paint.addColorStop(i, color));
-        c.strokeStyle = paint; stroke(c, start, end, d, width);
-      }
+      const paint = c.createLinearGradient(...a, ...b);
+      colors.forEach((color, i) => paint.addColorStop(i, color));
+      c.strokeStyle = paint; stroke(c, from, to, d, width);
     }
-    columns(c, seam, size + side, wash);
-    columns(c, top - 2 * size, 2 * size + seam - top, 1);
+    // Цвета линии стекают в каплю сверху вниз.
+    if (wash >= 1) columns(c, seam, size + side, 1, true);
+    else if (wash > 0) {
+      const rows = 12, soak = 1.6 * wash * depth, edge = .6 * depth, high = depth / rows;
+      for (let i = 0; i < rows; i++) columns(c, seam + i * high, i === rows - 1 ? size : high, Math.min(1, (soak - (i + .5) * high) / edge), true);
+    }
+    columns(c, top - 2 * size, 2 * size + seam - top, easeBetween(wide, .04 * size, .2 * size), open > .8);
   };
   // Дно капли поднимается позади суммы: по пути оно прозрачнее, а под буквами почти исчезает.
-  const soften = (c, power) => {
+  const soften = (c, power, words = []) => {
     if (power <= 0 || depth < 1) return;
     const paint = c.createLinearGradient(0, seam, 0, Math.max(seam + 1, top + depth));
     paint.addColorStop(0, '#0000'); paint.addColorStop(1, `rgba(0,0,0,${power})`);
     c.globalCompositeOperation = 'destination-out'; c.fillStyle = paint;
     c.fillRect(box[0], seam, box[1], size);
     const scale = 1 - .22 * open, middle = chart.textY - progress * chart.travel / 2, blur = 14;
-    for (const { width, dy, height } of chart.words) {
+    for (const { width, dy, height } of words) {
       const w = width * scale / 2, h = height * scale / 2, cy = middle + dy * scale, from = Math.max(seam, cy - h - 3), to = cy + h + 3;
       if (from >= to) continue;
       const fog = c.createLinearGradient(half - w - blur, 0, half + w + blur, 0), k = blur / (2 * w + 2 * blur);
@@ -600,18 +601,22 @@ function drawRing(chart, progress, open, shape) {
   bands(soft, glow.shine, easeBetween(progress, .3, .95), 1);
   // Внутри капли лёгкая заливка: видно, что это жидкость, а не проволока.
   const body = .22 * easeBetween(open, .06, .35) * (1 - .6 * easeBetween(open, .45, .9));
-  if (body > 0 && depth > 1) { soft.globalAlpha = body; soft.beginPath(); trace(soft, 0, 1); soft.fill(); soft.globalAlpha = 1; }
   colour(soft, 0, 1.1 * size);
+  if (body > 0 && depth > 1) {
+    soft.globalCompositeOperation = 'destination-over'; soft.globalAlpha = body;
+    soft.fillStyle = blendAll(soft, Math.max(wide, chart.radius));
+    soft.beginPath(); trace(soft, 0, 1); soft.fill(); soft.globalAlpha = 1;
+  }
   soften(soft, fade);
 
   // Мягкая полоса кольца не гаснет, а постепенно сужается до толщины линии.
   bands(sharp, glow.tail, 1, 1 - thin);
   stroke(sharp, 0, 1, 0, .015 * size);
   colour(sharp, .1 * half, .3 * half);
-  soften(sharp, fade);
+  soften(sharp, fade, chart.words);
   sharp.globalCompositeOperation = 'destination-out'; sharp.strokeStyle = '#000';
   // Над растёкшейся линией мягкий край кольца сходит на нет.
-  sharp.globalAlpha = easeBetween(open, .03, .2); sharp.fillStyle = '#000';
+  sharp.globalAlpha = easeBetween(open, .03, .16); sharp.fillStyle = '#000';
   sharp.fillRect(box[0], top - size, box[1], size - .0075 * size);
   for (const { mid, part } of chart.gaps) {
     const g = find(mid);
@@ -694,7 +699,7 @@ function drawFold() {
   if (drawn) drawRing(chart, progress, open, shape);
   ringLayers.forEach(({ el }) => { el.style.visibility = drawn ? 'visible' : 'hidden'; });
   chart.ring.style.visibility = chart.near.style.visibility = drawn ? 'hidden' : '';
-  chart.center.style.zIndex = drawn && progress < 1 ? 3 : ''; // кромка овала проходит позади суммы
+  chart.center.style.zIndex = drawn && progress < 1 ? 3 : ''; // кромка капли проходит позади суммы
 
   // Значки едут вместе со своим местом на кольце. Те, что летят от кольца,
   // тают по пути, над линией появляются свои.
@@ -777,15 +782,16 @@ function measureFold() {
   });
   chart.pieces[chart.pieces.length - 1].high = 1;
   // Те же цвета линии, но размытые вдоль неё: для свечения и заливки капли.
-  chart.glaze = Array.from({ length: 25 }, (_, i) => {
+  chart.glaze = Array.from({ length: 17 }, (_, i) => {
     const sum = [0, 0, 0]; let weight = 0;
-    for (const { low, high, line } of chart.pieces) {
-      const w = (high - low) * Math.exp(-((((low + high) / 2 - i / 24) / .06) ** 2)) + 1e-9;
+    for (let at = .01; at < 1; at += .02) {
+      const { line } = chart.pieces.find(x => at <= x.high) || chart.pieces[chart.pieces.length - 1];
+      const w = Math.exp(-(((at - i / 16) / .1) ** 2));
       weight += w; line[0].forEach((v, k) => { sum[k] += w * (v + line[1][k]) / 2; });
     }
     return cssRgb(sum.map(v => v / weight));
   });
-  // Строки суммы в центре кольца: их место нужно, чтобы кромка овала не зачёркивала цифры.
+  // Строки суммы в центре кольца: их место нужно, чтобы кромка капли не зачёркивала цифры.
   const lines = [...chart.center.children], middle = chart.center.offsetHeight / 2;
   chart.textY = chart.size / 2;
   chart.words = lines.map(el => {
