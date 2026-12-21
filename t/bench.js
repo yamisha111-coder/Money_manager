@@ -270,7 +270,7 @@ async function live() {
   tap(60); await wait(700); log.push(['сектор 60°', a.doc.querySelector('.orb .center').innerText.replace(/\n+/g, ' '), 'колец', a.doc.querySelectorAll('.dial').length]);
   tap(60); await wait(700); log.push(['ещё раз', a.doc.querySelector('.orb .center').innerText.replace(/\n+/g, ' '), 'колец', a.doc.querySelectorAll('.dial').length]);
   const click = q => a.doc.querySelector(q).click();
-  click('[data-act=prev]'); await wait(700); log.push(['назад', a.doc.querySelector('h1').innerText, a.doc.querySelector('.orb .center b').innerText, 'колец', a.doc.querySelectorAll('.dial').length, 'привязок', a.doc.getAnimations().filter(x => x.timeline !== a.doc.timeline).length]);
+  click('[data-act=prev]'); await wait(1600); log.push(['назад', a.doc.querySelector('h1').innerText, a.doc.querySelector('.orb .center b').innerText, 'колец', a.doc.querySelectorAll('.dial').length, 'привязок', a.doc.getAnimations().filter(x => x.timeline !== a.doc.timeline).length]);
   sc.scrollTo({ top: S0 + T, behavior: 'smooth' }); await settle(); click('[data-act=next]'); await wait(700); log.push(['вперёд на линии', a.doc.querySelector('h1').innerText, top(), a.win.T.chart().progress]);
   click('[data-tab=ops]'); await wait(300); log.push(['операции', sc.scrollTop, getComputedStyle(sc).scrollSnapType]);
   click('[data-tab=home]'); await wait(500); log.push(['главная', sc.scrollTop, a.win.T.chart().progress, 'привязок', a.doc.getAnimations().filter(x => x.timeline !== a.doc.timeline).length]);
