@@ -46,6 +46,8 @@ async function app(v, x, y, sc = SC, w = W, h = H) {
   let css = st.textContent.replace(/\(prefers-color-scheme: dark\)/g, DARK ? '(min-width: 0px)' : '(max-width: 0px)');
   st.textContent = css + '\n.app{scrollbar-width:none}.app::-webkit-scrollbar{display:none}';
   const inject = code => { const s = doc.createElement('script'); s.textContent = code; doc.body.append(s); s.remove(); };
+  if (Q.has('dpr')) Object.defineProperty(win, 'devicePixelRatio', { get: () => +Q.get('dpr') });
+  win.addEventListener('error', e => say(v + ' ERR ' + e.message + ' ' + e.lineno));
   inject('window.T = { S, render: () => render(), draw: () => drawFold(), chart: () => chartMotion, stop: () => typeof stopFoldSnap === "function" && chartMotion && stopFoldSnap(chartMotion) }');
   for (let i = 0; i < 200 && !(win.T.S.tab && doc.querySelector('#view, .orb')); i++) await wait(25);
   await doc.fonts.ready; win.T.render(); await raf();
@@ -56,7 +58,7 @@ function range(a) { const c = a.win.T.chart(); return [c.start, c.travel]; }
 function pose(a, y, ms) {
   a.sc.style.scrollSnapType = 'none';
   a.sc.scrollTop = y; a.win.T.stop(); a.win.T.draw(); a.win.T.stop();
-  for (const an of a.doc.getAnimations({ subtree: true })) {
+  for (const an of a.doc.getAnimations()) {
     if (an.timeline && an.timeline !== a.doc.timeline) continue;
     an.pause(); if (an.effect.getTiming().iterations === Infinity) an.currentTime = ms; else an.finish && an.finish();
   }

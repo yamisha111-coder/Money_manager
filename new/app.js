@@ -307,14 +307,14 @@ function expenseFlights(segs, total, flat, focus = null) {
     const rad = angle * Math.PI / 180;
     const reach = 51 + 6 * Math.sin(rad) ** 2 + 5 * Math.sin(2 * rad) ** 2;
     // Линия идёт от 3 до 97 в viewBox и раскрывается из нижней точки.
-    const along = 3 + 94 * ((angle + 180) % 360) / 360;
+    const place = ((angle + 180) % 360) / 360, along = 3 + 94 * place;
     // Размер растёт с долей категории; мелкие доли вылетают реже.
     const size = (.8 + .45 * Math.sqrt(share)).toFixed(2), rare = !on && share < .08;
     const cycle = (6 + (n * 2) % 5) * (rare ? 1.8 : 1);
     const style = `--angle:${angle.toFixed(2)}deg;--reach:${reach.toFixed(2)}cqw;--along:${along.toFixed(2)}%;--tone:${homeColor(seg.color)};--size:${size};
       --drift:${n % 2 ? -1 : 1};--cycle:${cycle.toFixed(1)}s;--delay:-${(n * 2.7 + 1.8).toFixed(1)}s`;
     const cls = [focus && !on ? 'dim' : '', rare ? 'rare' : ''].filter(Boolean).join(' ');
-    return `<span${cls ? ` class="${cls}"` : ''} style="${style}">${ico(seg.icon, 17, 1.9)}</span>`;
+    return `<span${cls ? ` class="${cls}"` : ''} data-s="${place.toFixed(4)}" style="${style}">${ico(seg.icon, 17, 1.9)}</span>`;
   });
   return `<div class="flights${flat ? ' along-line' : ''}" aria-hidden="true">${icons.join('')}</div>`;
 }
@@ -324,8 +324,8 @@ function amountLabel(value, signed = false) {
   return `<b style="--length:${text.length}">${esc(text)}</b>`;
 }
 
-// Путь начинается внизу кольца. Нормированная длина сохраняет доли
-// категорий при раскрытии дуги, а смещение 50 ставит первый сектор наверх.
+// Развёрнутая полоса категорий. На остальных вкладках видна целиком, на главной
+// от неё берётся только широкий ореол: сами кольцо и линию рисует drawRing.
 function unfoldChart(segs, total, flat) {
   let offset = 0;
   const colors = segs.map(seg => {
@@ -338,20 +338,17 @@ function unfoldChart(segs, total, flat) {
   }).join('');
   return `<svg class="unfold" viewBox="0 0 100 100" fill="none" aria-hidden="true">
     <defs>
-      <path id="arc" pathLength="100"${flat ? ` d="${unfoldPath(1)}"` : ''}/>
+      <path id="arc" pathLength="100" d="M3 34 H97"/>
       <filter id="lineGlow" filterUnits="userSpaceOnUse" x="-45" y="-100" width="190" height="260" color-interpolation-filters="sRGB">
         <feGaussianBlur stdDeviation="8 20"/>
       </filter>
       <linearGradient id="idleArc" gradientUnits="userSpaceOnUse" x1="3" x2="97">
-        <stop stop-color="#55DFBC"/><stop offset=".28" stop-color="#63BCFF"/>
-        <stop offset=".52" stop-color="#9184FF"/><stop offset=".78" stop-color="#51D5ED"/>
-        <stop offset="1" stop-color="#55DFBC"/>
+        ${IDLE_LINE.map(([at, color]) => `<stop offset="${at}" stop-color="${color}"/>`).join('')}
       </linearGradient>
       <g id="arcColors">${colors || '<use href="#arc" stroke="url(#idleArc)"/>'}</g>
     </defs>
     <use class="aura" href="#arcColors"/>
-    <use class="shine" href="#arcColors"/>
-    <use href="#arcColors"/>
+    ${flat ? '<use class="shine" href="#arcColors"/><use href="#arcColors"/>' : ''}
   </svg>`;
 }
 
@@ -359,123 +356,255 @@ function easeBetween(value, start, end) {
   const t = Math.max(0, Math.min(1, (value - start) / (end - start)));
   return t * t * (3 - 2 * t);
 }
+const mix = (a, b, k) => a + (b - a) * k;
 
-// Верх дуги остаётся над суммой. После полукруга радиусы растут,
-// чтобы концы расходились до ширины линии и не сходились обратно.
-function unfoldPath(open) {
-  if (open < .001) return 'M50 90 A40 40 0 1 1 50.01 90';
-  const height = 40 - 24 * open;
-  const top = 50 - height;
-  if (open >= .999) return 'M3 34 H97';
-  const angle = Math.PI * (1 - open);
-  const width = 40 + 7 * open;
-  const scale = Math.sin(Math.min(angle, Math.PI / 2));
-  const x = width * Math.sin(angle) / scale;
-  const y = top + height * (1 - Math.cos(angle)) / scale;
-  return `M${50 - x} ${y} A${width / scale} ${height / scale} 0 ${open < .5 ? 1 : 0} 1 ${50 + x} ${y}`;
+// ---------- кольцо, которое разгибается в линию
+// Кольцо и линия это одна фигура: круг разрезан снизу и разгибается дугой. Её целиком
+// рисует canvas, поэтому слои не подменяют друг друга и ничего не размывается на ходу.
+// В покое на экране обычное кольцо из CSS, оно совпадает с первым кадром canvas.
+const IDLE_RING = [[0, '#9184FF'], [.18, '#769FFF'], [.33, '#51D5ED'], [.51, '#55DFBC'], [.72, '#63BCFF'], [.91, '#8472FA'], [1, '#9184FF']];
+const IDLE_LINE = [[0, '#55DFBC'], [.28, '#63BCFF'], [.52, '#9184FF'], [.78, '#51D5ED'], [1, '#55DFBC']];
+const rgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
+const blendRgb = (a, b, k) => a.map((v, i) => mix(v, b[i], k));
+const cssRgb = c => `rgb(${c.map(Math.round).join()})`;
+function stopColor(stops, at) {
+  const i = Math.max(1, stops.findIndex(([x]) => x >= at));
+  const [x0, a] = stops[i - 1], [x1, b] = stops[i];
+  return blendRgb(rgb(a), rgb(b), (at - x0) / (x1 - x0));
+}
+
+// Куски вдоль фигуры: доля длины от левого конца линии и цвета концов куска
+// в кольце и в линии. Начало отсчёта внизу кольца, там же проходит разрез.
+function ringPieces(segs, total, focus, track) {
+  const pieces = [];
+  const add = (from, to, ringColor, lineColor) => {
+    const n = Math.max(1, Math.ceil((to - from) * 12 - 1e-6));
+    for (let i = 0; i < n; i++) {
+      const [a, b] = [i, i + 1].map(j => mix(from, to, j / n));
+      pieces.push({ from: a, to: b, end: to, ring: [ringColor(a), ringColor(b)], line: [lineColor(a), lineColor(b)] });
+    }
+  };
+  if (!total) {
+    add(0, 1, s => stopColor(IDLE_RING, (s + 7 / 12) % 1), s => stopColor(IDLE_LINE, s));
+    return pieces;
+  }
+  let offset = 0;
+  for (const seg of segs) {
+    const part = seg.value / total, gap = segs.length > 1 ? Math.min(1.15 / 360, part / 5) : 0;
+    const color = rgb(homeColor(seg.color)), dim = focus && seg.id !== focus;
+    const base = dim ? blendRgb(track, color, .22) : color, start = offset + gap, end = offset + part - gap;
+    const light = at => (dim ? 0 : segs.length === 1 ? .38 * (1 - Math.abs(2 * at - 1)) : .32 * (at - start) / (end - start));
+    // Сектор, который проходит через низ кольца, на линии занимает оба её конца.
+    for (const [a, b, turn] of [[Math.max(start, .5), end, -.5], [start, Math.min(end, .5), .5]])
+      if (b - a > 1e-6) add(a + turn, b + turn, s => blendRgb(base, [255, 255, 255], light(s - turn)), () => base);
+    offset += part;
+  }
+  return pieces.sort((x, y) => x.from - y.from);
+}
+
+// Поперечный профиль свечения в виде вложенных полос. Каждая следующая уже предыдущей,
+// вместе они дают тот же плавный край, что маска и размытие кольца в CSS.
+function glowBands(profile, from, to, count) {
+  const step = .5, xs = [], ys = [];
+  for (let d = from; d <= to; d += step) { xs.push(d); ys.push(profile(d)); }
+  const max = Math.max(...ys);
+  return Array.from({ length: count }, (_, i) => {
+    const level = max * (i + .5) / count;
+    const a = ys.findIndex(y => y >= level), b = ys.length - 1 - [...ys].reverse().findIndex(y => y >= level);
+    return { mid: (xs[a] + xs[b]) / 2, width: Math.max(step, xs[b] - xs[a]), alpha: max * (i + 1) / count };
+  });
+}
+const RING_BAND = [[0, 0], [.76, 0], [.766, 1], [.79, 1], [.82, .933], [.86, .6], [.9, .267], [.95, .067], [.99, 0], [9, 0]];
+const RING_RADIUS = .778; // середина яркой кромки в долях радиуса круга
+function ringProfiles(size, bloom) {
+  const half = size / 2;
+  const band = d => {
+    const r = RING_RADIUS + d / half, i = RING_BAND.findIndex(([x]) => x > r);
+    if (i < 1) return 0;
+    const [x0, a] = RING_BAND[i - 1], [x1, b] = RING_BAND[i];
+    return mix(a, b, (r - x0) / (x1 - x0));
+  };
+  const line = d => Number(Math.abs(d) <= .0075 * size);
+  const blur = (fn, sigma) => d => {
+    let s = 0, w = 0;
+    for (let x = -3; x <= 3; x += .1) { const g = Math.exp(-x * x / 2); s += g * fn(d + x * sigma); w += g; }
+    return s / w;
+  };
+  const halo = blur(band, 7), shine = blur(line, .03 * size);
+  return {
+    halo: glowBands(d => bloom * halo(d), -26, .21 * half + 24, 16),
+    shine: glowBands(d => .65 * shine(d), -.1 * size, .1 * size, 12),
+    tail: glowBands(band, -.02 * half, .22 * half, 16),
+  };
+}
+
+// Дуга постоянной кривизны. at(s, d) это точка на доле длины s, поднятая над дугой на d.
+function foldShape(chart, open) {
+  const bend = Math.max(.003, Math.PI * (1 - open));
+  const half = mix(chart.radius, .47 * chart.size, open);
+  const r = half / Math.sin(Math.min(bend, Math.PI / 2));
+  const top = mix(chart.size / 2 - chart.radius, chart.lineY, open);
+  return (s, d = 0) => {
+    const a = bend * (2 * s - 1);
+    return [chart.size / 2 + (r + d) * Math.sin(a), top + 2 * r * Math.sin(a / 2) ** 2 - d * Math.cos(a)];
+  };
+}
+
+const ringCanvas = document.createElement('canvas');
+const ringContext = ringCanvas.getContext('2d');
+const RING_PAD = 26;
+function sizeRing(chart) {
+  const ratio = Math.min(devicePixelRatio || 1, 2.5);
+  const top = Math.min(0, chart.lineY - RING_PAD - 4), width = chart.size + 2 * RING_PAD, height = chart.size + RING_PAD - top;
+  chart.box = { ratio, top };
+  const w = Math.round(width * ratio), h = Math.round(height * ratio);
+  if (ringCanvas.width !== w || ringCanvas.height !== h) { ringCanvas.width = w; ringCanvas.height = h; }
+  ringCanvas.style.cssText = `left:${-RING_PAD}px;top:${top}px;width:${width}px;height:${height}px`;
+}
+
+function drawRing(chart, progress, at) {
+  const c = ringContext, { ratio, top } = chart.box;
+  const thin = easeBetween(progress, 0, .62), calm = 1 - easeBetween(progress, 0, .3);
+  c.setTransform(1, 0, 0, 1, 0, 0);
+  c.clearRect(0, 0, ringCanvas.width, ringCanvas.height);
+  c.setTransform(ratio, 0, 0, ratio, RING_PAD * ratio, -top * ratio);
+  const trace = (from, to, d = 0) => {
+    const n = Math.max(1, Math.ceil((to - from) * 80));
+    for (let i = 0; i <= n; i++) { const p = at(mix(from, to, i / n), d); if (i) c.lineTo(p[0], p[1]); else c.moveTo(p[0], p[1]); }
+  };
+  const bands = (list, power, each) => {
+    let below = 0;
+    for (const { mid, width, alpha } of list) {
+      const level = alpha * power;
+      c.globalAlpha = (level - below) / (1 - below); below = level;
+      c.lineWidth = width; c.beginPath(); each(mid); c.stroke();
+    }
+  };
+  const whole = d => trace(0, 1, d), sectors = d => chart.sectors.forEach(([from, to]) => trace(from, to, d));
+
+  // Сначала форма и мягкие края, потом цвет поверх уже нарисованного.
+  c.globalCompositeOperation = 'source-over';
+  c.strokeStyle = '#fff'; c.lineJoin = 'round'; c.lineCap = 'round';
+  const halo = 1 - easeBetween(progress, 0, .55), shine = easeBetween(progress, .3, .95);
+  if (halo > 0) bands(chart.glow.halo, halo, whole);
+  if (shine > 0) bands(chart.glow.shine, shine, whole);
+  c.lineCap = 'butt';
+  if (thin < 1) bands(chart.glow.tail, 1 - thin, sectors);
+  c.globalAlpha = 1; c.lineWidth = .015 * chart.size;
+  c.beginPath(); sectors(0); c.stroke();
+
+  c.globalCompositeOperation = 'source-atop';
+  c.lineWidth = 2 * RING_PAD + .24 * chart.size;
+  for (const { from, to, end, ring, line } of chart.pieces) {
+    const a = at(from), b = at(to), paint = c.createLinearGradient(a[0], a[1], b[0], b[1]);
+    [0, 1].forEach(i => paint.addColorStop(i, cssRgb(blendRgb(ring[i], line[i], thin))));
+    // Кусок заходит под следующий до конца сектора, чтобы на стыке не было шва.
+    c.strokeStyle = paint; c.beginPath(); trace(from - .004, end + .004); c.stroke();
+  }
+
+  // Светлая кромка внутри кольца и два медленных блика, как в CSS.
+  if (calm > 0) {
+    const half = chart.size / 2;
+    c.strokeStyle = '#fff'; c.globalAlpha = .13 * calm;
+    for (const edge of [.773, .781, .789, .797]) {
+      c.lineWidth = (edge - .76) * half; c.beginPath(); whole(((edge + .76) / 2 - RING_RADIUS) * half); c.stroke();
+    }
+    const turn = performance.now() / 18000;
+    c.globalAlpha = calm; c.lineWidth = .24 * half;
+    for (const [from, peak, to, power] of [[-65, -43, -17, .52], [94, 128, 146, .38]]) {
+      const s = [from, peak, to].map(x => x / 360 + .5 + turn), shift = Math.floor(s[1]);
+      for (const k of [shift, shift + 1, shift - 1]) {
+        if (s[2] - k < 0 || s[0] - k > 1) continue;
+        const a = at(s[0] - k), b = at(s[2] - k), paint = c.createLinearGradient(a[0], a[1], b[0], b[1]);
+        paint.addColorStop(0, '#fff0'); paint.addColorStop((peak - from) / (to - from), `rgba(255,255,255,${power})`); paint.addColorStop(1, '#fff0');
+        c.strokeStyle = paint; c.beginPath(); trace(s[0] - k, s[2] - k, .08 * half); c.stroke();
+      }
+    }
+  }
 }
 
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 const scroller = $('#app');
 const mobileHome = matchMedia('(max-width: 859px)');
 let chartMotion = null;
-// Яркость подсветки при последнем кадре сворачивания: новая разметка начинает с неё, без вспышки.
-let foldLight = null;
 // Анимации кольца идут от общего часа страницы. После перерисовки (запись, смена периода)
 // иконки и блики продолжают движение с того же места, а не начинают заново.
 const motionClock = () => `--clock:-${(performance.now() / 1000).toFixed(2)}s`;
 // После округления браузером scrollTop может не попасть в целый CSS-пиксель.
 const snapTolerance = .75;
 
-function stopFoldSnap(chart) {
-  if (chart.timer) clearTimeout(chart.timer);
-  if (chart.frame) cancelAnimationFrame(chart.frame);
-  chart.timer = chart.frame = 0;
-}
+const foldOpen = p => easeBetween(p, .02, .96);
 
-// Доводим только незавершённое превращение. За его пределами список
-// кошельков сохраняет всю нативную прокрутку и инерцию.
-function snapFold(chart) {
-  if (chart !== chartMotion || chart.touching || chart.frame) return;
-  stopFoldSnap(chart);
-  const from = scroller.scrollTop;
-  const end = chart.start + chart.travel;
-  if (from <= chart.start || from >= end) return;
-  const delta = from - Math.max(chart.start, Math.min(chart.origin, end));
-  const threshold = Math.min(16, chart.travel * .1);
-  const fold = Math.abs(delta) >= threshold ? delta > 0 : from > chart.start + chart.travel / 2;
-  const target = fold ? end : chart.start;
-  const distance = target - from;
-  const duration = 180 + 210 * Math.abs(distance) / chart.travel;
-  let started;
-  function step(now) {
-    started ??= now;
-    const t = reduced.matches || Math.abs(distance) < 1 ? 1 : Math.min(1, (now - started) / duration);
-    scroller.scrollTop = from + distance * easeBetween(t, 0, 1);
-    drawFold();
-    chart.frame = t < 1 ? requestAnimationFrame(step) : 0;
-    if (t === 1) chart.origin = target;
-  }
-  chart.frame = requestAnimationFrame(step);
+// Слои, которые движутся вместе с прокруткой, привязаны к ней самим браузером
+// (ScrollTimeline): они не отстают от пальца, даже когда страница занята.
+// Где этого нет, те же кадры ставит drawFold.
+const STEPS = Array.from({ length: 33 }, (_, i) => i / 32);
+function follow(chart, el, frame, pseudo) {
+  if (!el) return;
+  if (!chart.timeline) { chart.manual.push(p => { const f = frame(p); if (pseudo) chart.header.style.setProperty('--pinned', f.opacity); else Object.assign(el.style, f); }); return; }
+  chart.links.push(el.animate(STEPS.map(frame), {
+    timeline: chart.timeline, fill: 'both', easing: 'linear', pseudoElement: pseudo,
+    rangeStart: `${chart.start}px`, rangeEnd: `${chart.start + chart.travel}px`,
+  }));
 }
-
-function queueFoldSnap(chart, delay) {
-  if (chart.frame || chart.touching) return;
-  if (chart.timer) clearTimeout(chart.timer);
-  const y = scroller.scrollTop;
-  if (y <= chart.start + snapTolerance || y >= chart.start + chart.travel - snapTolerance) {
-    chart.origin = y;
-    chart.timer = 0;
-    return;
-  }
-  chart.timer = setTimeout(() => snapFold(chart), delay);
+function linkFold(chart) {
+  chart.links.forEach(a => a.cancel());
+  chart.links = []; chart.manual = [];
+  const { size, travel, lineY } = chart, rise = size / 2 - chart.radius - lineY;
+  follow(chart, chart.dial, p => ({ transform: `translateY(${p * travel - rise * foldOpen(p)}px)` }));
+  follow(chart, chart.ambient, p => ({ opacity: 1 - easeBetween(p, .06, .9) }));
+  follow(chart, chart.center, p => ({ transform: `translateY(${p * travel / 2}px) scale(${1 - .22 * foldOpen(p)})` }));
+  follow(chart, chart.svg, p => ({ opacity: easeBetween(p, .2, .95), transform: `translateY(${lineY - .34 * size + .16 * size * (1 - foldOpen(p))}px) scaleX(${mix(.86, 1, foldOpen(p))})` }));
+  follow(chart, chart.header, p => ({ opacity: easeBetween(p, .42, .92) }), '::before');
+  // Над диаграммой может быть уведомление об обновлении: до него слой едет вместе со страницей.
+  if (chart.timeline && chart.start) chart.links.push(chart.layer.animate([0, chart.start].map(y => ({ transform: `translateY(${chart.gap - y}px)` })),
+    { timeline: chart.timeline, fill: 'both', easing: 'linear', rangeStart: '0px', rangeEnd: `${chart.start}px` }));
 }
 
 function drawFold() {
   if (!chartMotion) return;
-  const chart = chartMotion;
-  const offset = scroller.scrollTop - chart.start;
+  const chart = chartMotion, top = scroller.scrollTop, offset = top - chart.start;
   const progress = reduced.matches ? Number(offset >= chart.travel / 2)
     : offset <= snapTolerance ? 0 : offset >= chart.travel - snapTolerance ? 1 : offset / chart.travel;
-  // Над диаграммой может быть уведомление об обновлении.
-  if (progress === 0) chart.layer.style.transform = `translateY(${chart.gap - scroller.scrollTop}px)`;
+  if (!chart.timeline || !chart.start) chart.layer.style.transform = `translateY(${chart.gap - Math.min(top, chart.start)}px)`;
   if (progress === chart.progress) return;
   chart.progress = progress;
+  chart.manual.forEach(apply => apply(progress));
+  const at = foldShape(chart, foldOpen(progress)), drawn = progress > 0;
+  if (drawn) drawRing(chart, progress, at);
+  ringCanvas.style.visibility = drawn ? 'visible' : 'hidden';
+  chart.ring.style.visibility = chart.near.style.visibility = drawn ? 'hidden' : '';
 
-  const open = easeBetween(progress, .14, .78);
-  const blend = easeBetween(progress, 0, .24);
-  const follow = progress * chart.travel / 2;
-  // Вершина дуги в viewBox движется с 10 до 34. Компенсируем это
-  // смещение, чтобы дуга по пути к шапке не ныряла обратно вниз.
-  const lineY = chart.flights ? 24 : 16;
-  const lift = (chart.gap - chart.start + .1 * chart.size - lineY) * (1 - (1 - progress) ** 3);
-  const dialTop = chart.gap - chart.start - lift;
-  chart.header.style.setProperty('--pinned', easeBetween(progress, .42, .92));
-  foldLight = 1 - easeBetween(progress, .06, .84);
-  chart.ambient.style.setProperty('--light', foldLight);
-  // Перекрываем контуры, чтобы в середине смены слоёв не падала яркость.
-  chart.ring.style.opacity = 1 - blend ** 2;
-  chart.near.style.opacity = `calc(var(--bloom) * ${1 - easeBetween(progress, 0, .43)})`;
-  chart.dial.style.transform = `translateY(${progress * chart.travel - lift}px)`;
-  chart.center.style.transform = `translateY(${follow}px) scale(${1 - .22 * open})`;
-  chart.svg.style.opacity = 1 - (1 - blend) ** 2;
-  if (progress > 0) chart.layer.style.transform = `translateY(${dialTop - .24 * chart.size * open}px)`;
-  if (chart.flights) {
-    chart.flights.classList.toggle('along-line', progress >= .65);
-    chart.flights.style.opacity = 1 - easeBetween(progress, .04, .42) + easeBetween(progress, .72, 1);
+  // Значки едут вместе со своим местом на дуге. Те, что летят от кольца,
+  // тают по пути, над линией появляются свои.
+  for (const [list, home, power] of [
+    [chart.rays, s => chart.rest(s), 1 - easeBetween(progress, .04, .5)],
+    [chart.ticks, s => [(.03 + .94 * s) * chart.size, chart.lineY], easeBetween(progress, .5, .95)],
+  ]) {
+    if (!list) continue;
+    list.box.style.opacity = power;
+    list.box.style.visibility = power > 0 ? '' : 'hidden';
+    if (power > 0) for (const { el, s } of list.items) {
+      const [x, y] = at(s), [x0, y0] = home(s);
+      el.style.translate = `${(x - x0).toFixed(2)}px ${(y - y0).toFixed(2)}px`;
+    }
   }
-  chart.aura.style.opacity = easeBetween(progress, .12, .82);
-  chart.svg.setAttribute('stroke-width', 4.5 - 3 * open);
-  if (blend > 0) chart.path.setAttribute('d', unfoldPath(open));
+}
+
+function bindFlights(chart) {
+  const [rays, ticks] = ['.flights:not(.along-line)', '.flights.along-line'].map(q => {
+    const box = $(q, chart.layer);
+    return box && { box, items: [...box.children].map(el => ({ el, s: +el.dataset.s })) };
+  });
+  Object.assign(chart, { rays, ticks });
 }
 
 function measureFold() {
   if (!chartMotion) return;
-  const chart = chartMotion;
-  const oldEnd = chart.travel ? chart.start + chart.travel : null;
+  const chart = chartMotion, css = getComputedStyle(document.documentElement);
   const header = chart.header.offsetHeight;
   const rect = chart.orb.getBoundingClientRect();
-  chart.size = rect.width;
+  chart.size = chart.orb.offsetWidth;
   chart.layer.style.setProperty('--diameter', `${chart.size}px`);
   chart.layer.style.left = `${rect.left - chart.header.getBoundingClientRect().left}px`;
   chart.gap = chart.area.offsetTop - header;
@@ -484,22 +613,36 @@ function measureFold() {
   // Даже с одним кошельком оставляем ход ровно на сворачивание кольца.
   chart.main.style.minHeight = mobileHome.matches
     ? `${scroller.clientHeight - header + chart.start + chart.travel}px` : '';
+  chart.stops.forEach(el => { el.style.height = '0'; el.style.top = '0'; });
   if (!mobileHome.matches) {
     const available = scroller.scrollHeight - scroller.clientHeight - chart.start;
     chart.travel = Math.min(chart.travel, Math.max(1, available));
   }
+  // Остановки прокрутки: развёрнутое кольцо и готовая линия. Дальше линии список
+  // листается свободно, потому что третья остановка занимает всё до конца страницы.
+  const end = chart.start + chart.travel;
+  chart.stops[1].style.top = `${chart.start}px`;
+  chart.stops[2].style.height = `${Math.max(0, scroller.scrollHeight - end)}px`;
+  chart.stops[2].style.top = `${end}px`;
+
+  chart.radius = RING_RADIUS * chart.size / 2;
+  chart.lineY = (chart.ticks ? 24 : 16) - (chart.gap - chart.start);
+  chart.rest = foldShape(chart, 0);
+  chart.glow = ringProfiles(chart.size, parseFloat(css.getPropertyValue('--bloom')) || .5);
+  const track = css.getPropertyValue('--track').trim();
+  chart.pieces = ringPieces(S.ring.segs, S.ring.exp, S.focus, rgb(/^#[\da-f]{6}$/i.test(track) ? track : '#E9EDF5'));
+  chart.sectors = chart.pieces.filter((x, i, all) => !i || all[i - 1].end !== x.end).map(x => [x.from, x.end]);
+  if (chart.ticks) chart.ticks.box.style.transform = `translateY(${chart.lineY - .34 * chart.size}px)`;
+  chart.timeline = !reduced.matches && 'ScrollTimeline' in self ? new ScrollTimeline({ source: scroller, axis: 'block' }) : null;
+  sizeRing(chart);
+  linkFold(chart);
   chart.progress = null;
   drawFold();
-  if (oldEnd !== chart.start + chart.travel) {
-    stopFoldSnap(chart);
-    queueFoldSnap(chart, 110);
-  }
 }
 
 const foldObserver = new ResizeObserver(measureFold);
 function bindFold() {
   foldObserver.disconnect();
-  if (chartMotion) stopFoldSnap(chartMotion);
   chartMotion = null;
   const header = $('#pbar');
   header.style.removeProperty('--pinned');
@@ -507,57 +650,34 @@ function bindFold() {
     $('#main').style.minHeight = '';
     return;
   }
+  const main = $('#main'), layer = $('.fold-layer');
+  main.insertAdjacentHTML('beforeend', '<i class="fold-stop"></i>'.repeat(3));
   chartMotion = {
-    origin: scroller.scrollTop, touching: false, timer: 0, frame: 0,
-    main: $('#main'), area: $('.chart-area'), orb: $('.orb'), center: $('.orb .center'),
-    ring: $('.ring'), ambient: $('.ambient'), near: $('.halo:not(.diffuse)'),
-    layer: $('.fold-layer'), flights: $('.flights'),
-    header, dial: $('.dial'), svg: $('.unfold'), aura: $('.unfold .aura'), path: $('#arc'),
+    links: [], manual: [], main, header, layer, stops: [...main.querySelectorAll('.fold-stop')],
+    area: $('.chart-area'), orb: $('.orb'), center: $('.orb .center'), svg: $('.unfold', layer),
   };
-  header.append(chartMotion.layer);
+  bindDial(chartMotion, $('.dial'));
+  bindFlights(chartMotion);
+  chartMotion.svg.after(ringCanvas);
+  header.append(layer);
   measureFold();
   foldObserver.observe(scroller);
   foldObserver.observe(header);
   foldObserver.observe(chartMotion.orb);
+  foldObserver.observe($('#view'));
+}
+function bindDial(chart, dial) {
+  Object.assign(chart, { dial, ring: $('.ring', dial), ambient: $('.ambient', dial), near: $('.halo:not(.diffuse)', dial) });
 }
 
-scroller.addEventListener('scroll', () => {
-  const chart = chartMotion;
-  if (!chart || chart.frame) return;
-  drawFold();
-  queueFoldSnap(chart, 110);
-}, { passive: true });
-
-// Пока палец на экране, кольцо следует за ним. После отпускания каждый
-// кадр инерции переносит доводку, в том числе в браузерах без scrollend.
-scroller.addEventListener('touchstart', () => {
-  if (!chartMotion) return;
-  stopFoldSnap(chartMotion);
-  chartMotion.origin = scroller.scrollTop;
-  chartMotion.touching = true;
-  chartMotion.wheel = false;
-}, { passive: true });
-function releaseFold(e) {
-  if (!chartMotion || e.touches.length) return;
-  chartMotion.touching = false;
-  queueFoldSnap(chartMotion, 55);
-}
-scroller.addEventListener('touchend', releaseFold, { passive: true });
-scroller.addEventListener('touchcancel', releaseFold, { passive: true });
-scroller.addEventListener('scrollend', () => {
-  if (chartMotion?.timer && !chartMotion.wheel) snapFold(chartMotion);
-});
-scroller.addEventListener('wheel', () => {
-  if (!chartMotion) return;
-  if (!chartMotion.timer) chartMotion.origin = scroller.scrollTop;
-  stopFoldSnap(chartMotion);
-  chartMotion.wheel = true;
-  queueFoldSnap(chartMotion, 110);
-}, { passive: true });
+// Доводкой до кольца или линии занимается сам браузер (scroll-snap), здесь только рисунок.
+scroller.addEventListener('scroll', drawFold, { passive: true });
 reduced.addEventListener('change', () => { if (S.tab === 'home') render(); });
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (S.tab === 'home') measureFold(); });
 
 function foldLayer(segs, exp, flat = false) {
-  return `<div class="fold-layer" style="${motionClock()}">${unfoldChart(segs, exp, flat)}${expenseFlights(segs, exp, flat, flat ? null : S.focus)}</div>`;
+  const flights = flat ? expenseFlights(segs, exp, true) : expenseFlights(segs, exp, false, S.focus) + expenseFlights(segs, exp, true, S.focus);
+  return `<div class="fold-layer" style="${motionClock()}">${unfoldChart(segs, exp, flat)}${flights}</div>`;
 }
 
 // ---------- нажатие на кольцо: выбранная категория в центре, остальные гаснут
@@ -607,20 +727,19 @@ function focusRing(id) {
   next.offsetWidth;
   next.classList.remove('entering');
   setTimeout(() => old.remove(), 450);
-  if (chartMotion) Object.assign(chartMotion, { dial: next, ring: next.querySelector('.ring'), ambient: next.querySelector('.ambient'), near: next.querySelector('.halo:not(.diffuse)') });
   const center = orb.querySelector('.center');
   center.classList.toggle('neg', !id && net < 0);
   center.innerHTML = ringCenter();
-  if (!reduced.matches && center.animate) center.animate([{ opacity: .15, transform: getComputedStyle(center).transform === 'none' ? 'scale(.97)' : getComputedStyle(center).transform }, { opacity: 1 }], { duration: 260, easing: 'ease-out' });
-  const flights = chartMotion && chartMotion.flights;
-  if (flights) {
-    const box = document.createElement('div');
-    box.innerHTML = expenseFlights(segs, exp, flights.classList.contains('along-line'), id);
-    const fresh = box.firstElementChild;
-    fresh.style.opacity = flights.style.opacity;
-    flights.replaceWith(fresh);
-    chartMotion.flights = fresh;
-  }
+  if (!reduced.matches) center.animate([{ opacity: .15 }, { opacity: 1 }], { duration: 260, easing: 'ease-out' });
+  const chart = chartMotion;
+  if (!chart) return;
+  // Прежний слой доигрывает исчезновение на своём месте, прокрутку дальше слушает новый.
+  chart.links = chart.links.filter(a => !old.contains(a.effect.target));
+  bindDial(chart, next);
+  chart.layer.querySelectorAll('.flights').forEach(x => x.remove());
+  chart.layer.insertAdjacentHTML('beforeend', expenseFlights(segs, exp, false, id) + expenseFlights(segs, exp, true, id));
+  bindFlights(chart);
+  measureFold();
 }
 
 
@@ -633,7 +752,7 @@ function donut(segs, exp, net) {
   const gradient = ringGradient(segs, exp, S.focus);
   return `<div class="orb" style="${motionClock()}${gradient ? `;--spectrum:${gradient}` : ''}">
     <div class="dial" role="img" aria-label="${esc(ringLabel(label))}">
-      <div class="ambient"${foldLight === null ? '' : ` style="--light:${foldLight}"`}>
+      <div class="ambient">
         <div class="halo"></div>
         <div class="halo diffuse"></div>
       </div>
