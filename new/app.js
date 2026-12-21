@@ -599,7 +599,7 @@ function drawRing(chart, p, shape, lights = crest(chart, p)) {
   if (chart.wings) for (const c of [soft, sharp]) for (const [x, w] of [[-side, chart.wings], [size + side, -chart.wings]]) {
     const edge = c.createLinearGradient(x, 0, x + w, 0);
     edge.addColorStop(0, '#000'); edge.addColorStop(1, '#0000');
-    c.globalCompositeOperation = 'destination-out'; c.globalAlpha = easeBetween(p, .04, .3) * (1 - easeBetween(p, .6, .85));
+    c.globalCompositeOperation = 'destination-out'; c.globalAlpha = easeBetween(p, .02, .12) * (1 - easeBetween(p, .6, .85));
     c.fillStyle = edge; c.fillRect(Math.min(x, x + w), chart.sky, Math.abs(w), chart.bottom - chart.sky);
     c.globalAlpha = 1;
   }
