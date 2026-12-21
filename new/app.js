@@ -413,9 +413,9 @@ function glowBands(profile, from, to, count) {
   for (let d = from; d <= to; d += step) { xs.push(d); ys.push(profile(d)); }
   const max = Math.max(...ys);
   return Array.from({ length: count }, (_, i) => {
-    const level = max * (i + .5) / count;
+    const level = max * ((i + .5) / count) ** 1.6; // бледный край делим чаще, иначе видны кольца
     const a = ys.findIndex(y => y >= level), b = ys.length - 1 - [...ys].reverse().findIndex(y => y >= level);
-    return { mid: (xs[a] + xs[b]) / 2, width: Math.max(step, xs[b] - xs[a]), alpha: max * (i + 1) / count };
+    return { mid: (xs[a] + xs[b]) / 2, width: Math.max(step, xs[b] - xs[a]), alpha: max * ((i + 1) / count) ** 1.6 };
   });
 }
 const RING_BAND = [[0, 0], [.76, 0], [.766, 1], [.79, 1], [.82, .933], [.86, .6], [.9, .267], [.95, .067], [.99, 0], [9, 0]];
@@ -436,7 +436,7 @@ function ringProfiles(size, bloom) {
   };
   const halo = blur(band, 7), shine = blur(line, .03 * size);
   return {
-    halo: glowBands(d => bloom * halo(d), -26, .21 * half + 24, 16),
+    halo: glowBands(d => bloom * halo(d), -26, .21 * half + 24, 13),
     shine: glowBands(d => .65 * shine(d), -.1 * size, .1 * size, 11),
     tail: glowBands(band, -.02 * half, .22 * half, 14),
   };
