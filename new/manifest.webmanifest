@@ -1,0 +1,21 @@
+{
+  "name": "Финансы",
+  "short_name": "Финансы",
+  "description": "Личный учёт расходов и доходов. Работает без интернета.",
+  "lang": "ru",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#F6F8FC",
+  "theme_color": "#F6F8FC",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Добавить расход", "url": "./?add=expense", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Добавить доход", "url": "./?add=income", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] }
+  ]
+}
