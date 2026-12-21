@@ -471,7 +471,7 @@ function sizeRing(chart) {
   const top = Math.min(0, chart.lineY - RING_PAD - 4), side = Math.max(0, chart.span - chart.size / 2) + (mobileHome.matches ? RING_PAD : .1 * chart.size);
   const width = chart.size + 2 * side, height = chart.size + RING_PAD - top;
   chart.side = side; chart.wings = mobileHome.matches ? 0 : .3 * chart.size;
-  chart.sky = top; chart.bottom = chart.size + RING_PAD;
+  chart.sky = top; chart.bottom = chart.size + RING_PAD + 4;
   for (const layer of ringLayers) {
     const ratio = Math.min(devicePixelRatio || 1, 2.5) * layer.detail, w = Math.round(width * ratio), h = Math.round(height * ratio);
     if (layer.el.width !== w || layer.el.height !== h) { layer.el.width = w; layer.el.height = h; }

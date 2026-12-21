@@ -73,6 +73,7 @@ function pose(a, y, ms) {
   }
 }
 const PREP = {
+  sweep: a => { a.inject('T.stop = () => { if (chartMotion.progress === 1) drawRing(chartMotion, 1, foldShape(chartMotion, 1), sweepLights(.35)); }'); },
   focus: a => { a.inject('focusRing("home")'); },
   note: a => { a.win.T.S.updateReady = { postMessage() {} }; a.win.T.render(); },
   single: a => { a.win.T.S.tx = a.win.T.S.tx.filter(t => t.type !== 'expense' || t.cat === 'food'); a.win.T.render(); },
@@ -251,7 +252,7 @@ async function clip() {
       for (const [a, p, ms, w] of jobs) { const [s, tr] = range(a); a.win.performance.now = () => ms; pose(a, s + tr * p, ms); }
       for (let n = 0; n < 3; n++) { await raf(); cells.forEach(a => a.win.T.stop()); }
       await wait(80);
-      for (const [a, , , w] of jobs) if (w !== undefined) a.win.T.wave(w);
+      for (const [a, , , w] of jobs) if (w !== undefined && w > 0 && w < 1) a.win.T.wave(w);
     }
     await wait(150); label.textContent = `пачка ${b}.`; await wait(hold);
   }
