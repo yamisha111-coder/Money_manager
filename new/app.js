@@ -418,6 +418,10 @@ function glowBands(profile, from, to, count) {
     return { mid: (xs[a] + xs[b]) / 2, width: Math.max(step, xs[b] - xs[a]), alpha: max * ((i + 1) / count) ** 1.6 };
   });
 }
+// Тот же край одним градиентом поперёк дуги: гладко и дёшево, пока дуга остаётся окружностью.
+function glowStops(profile, from, to, count = 40) {
+  return { from, to, alphas: Array.from({ length: count + 1 }, (_, i) => profile(mix(from, to, i / count))) };
+}
 const RING_BAND = [[0, 0], [.76, 0], [.766, 1], [.79, 1], [.82, .933], [.86, .6], [.9, .267], [.95, .067], [.99, 0], [9, 0]];
 const RING_RADIUS = .778; // середина яркой кромки в долях радиуса круга
 function ringProfiles(size, bloom) {
@@ -436,9 +440,9 @@ function ringProfiles(size, bloom) {
   };
   const halo = blur(band, 7), shine = blur(line, .03 * size);
   return {
-    halo: glowBands(d => bloom * halo(d), -26, .21 * half + 24, 13),
+    halo: glowStops(d => bloom * halo(d), -26, .21 * half + 24),
     shine: glowBands(d => .65 * shine(d), -.1 * size, .1 * size, 9),
-    tail: glowBands(band, -.02 * half, .22 * half, 14),
+    tail: glowStops(band, -.02 * half, .22 * half, 60),
   };
 }
 
@@ -500,6 +504,12 @@ function drawRing(chart, p, shape, lights = crest(chart, p)) {
     }
     c.globalAlpha = 1;
   };
+  const arc = (c, { from, to, alphas }, power, scale) => {
+    if (power < .004 || scale < .02) return;
+    const paint = c.createRadialGradient(half, top + rho, rho + from * scale, half, top + rho, rho + to * scale);
+    alphas.forEach((a, i) => paint.addColorStop(i / (alphas.length - 1), `rgba(255,255,255,${(a * power).toFixed(4)})`));
+    c.strokeStyle = paint; stroke(c, 0, 1, (from + to) / 2 * scale, (to - from) * scale); c.strokeStyle = '#fff';
+  };
   for (const { el, c, place } of ringLayers) {
     c.setTransform(1, 0, 0, 1, 0, 0); c.globalCompositeOperation = 'source-over';
     c.clearRect(0, 0, el.width, el.height);
@@ -507,6 +517,7 @@ function drawRing(chart, p, shape, lights = crest(chart, p)) {
   }
   // Цвет ложится поверх уже нарисованной формы. Куски чуть заходят друг под друга, без швов.
   // У свечения над горизонтом соседние цвета перетекают один в другой (melt).
+  const lap = .003 * Math.min(1, Math.PI * radius / shape.half);
   const tones = chart.pieces.map(({ ring, line }) => [0, 1].map(k => blendRgb(ring[k], line[k], thin)));
   const colour = (c, d, width, melt = 0) => {
     c.globalCompositeOperation = 'source-atop';
@@ -516,7 +527,7 @@ function drawRing(chart, p, shape, lights = crest(chart, p)) {
       if (melt) paint.addColorStop(.5, cssRgb(blendRgb(a, b, .5)));
       paint.addColorStop(1, cssRgb(blendRgb(b, tones[(i + 1) % n][0], melt / 2)));
       c.strokeStyle = paint;
-      stroke(c, low - (i || closed ? .003 : .2), high + (i < all.length - 1 || closed ? .003 : .2), d, width);
+      stroke(c, low - (i || closed ? lap : .2), high + (i < all.length - 1 || closed ? lap : .2), d, width);
     });
   };
   const light = (c, scale, power) => {
@@ -529,9 +540,7 @@ function drawRing(chart, p, shape, lights = crest(chart, p)) {
   };
 
   if (!closed && turn < 1) soft.lineCap = 'round';
-  // Пока свечение широкое, полос больше; тонкой линии хватает каждой второй.
-  const lean = list => (thin < .5 ? list : list.filter((_, i) => (list.length - i) % 2));
-  bands(soft, lean(glow.halo), 1 - .9 * easeBetween(p, .3, .95), mix(1, .5, thin));
+  arc(soft, glow.halo, 1 - easeBetween(p, .3, .78), mix(1, .5, thin));
   const air = easeBetween(p, .12, .4) * (1 - easeBetween(p, .6, 1)); // у горизонта светится и воздух
   bands(soft, glow.shine, easeBetween(p, .08, .5), 1 + .9 * air);
   soft.lineCap = 'butt';
@@ -539,7 +548,7 @@ function drawRing(chart, p, shape, lights = crest(chart, p)) {
   light(soft, 1.2, .5);
 
   // Мягкая полоса кольца не гаснет, а постепенно сужается до толщины линии.
-  bands(sharp, lean(glow.tail), 1, 1 - thin);
+  arc(sharp, glow.tail, 1, 1 - thin);
   stroke(sharp, 0, 1, 0, .015 * size);
   colour(sharp, .1 * half * (1 - thin), (.3 * (1 - thin) + .06) * half);
   light(sharp, 1, 1);
