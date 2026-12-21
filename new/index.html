@@ -97,8 +97,11 @@ button { cursor: pointer; }
 /* На вторичных экранах полоса уже развёрнута, как после прокрутки главной. */
 .period-strip { position: relative; grid-column: 1 / -1; height: 40px; pointer-events: none; }
 .period-strip .fold-layer {
-  --diameter: var(--dial-size); left: 50%; top: 24px; transform: translate(-50%, -34%);
+  --diameter: var(--dial-size); --span: calc(.94 * var(--dial-size));
+  left: 50%; top: 24px; transform: translate(-50%, -34%);
 }
+.period-strip .unfold { position: absolute; left: 50%; width: calc(var(--span) / .94); transform: translateX(-50%); }
+@media (max-width: 859px) { .period-strip .fold-layer { --span: calc(100vw - 24px); } }
 .period-strip .unfold { stroke-width: 1.5; }
 .period-strip .unfold, .period-strip .unfold .aura { opacity: 1; }
 
@@ -158,7 +161,7 @@ button { cursor: pointer; }
   opacity: .44;
 }
 .flights.along-line span {
-  left: var(--along); top: calc(34% - 13px);
+  left: calc(50% + (var(--along) - .5) * var(--span)); top: calc(34% - 13px);
   transform: translate(-50%, -50%);
 }
 .flights.along-line .ic { width: calc(clamp(11px, 4.5cqw, 14px) * var(--size, 1)); transform: none; }
