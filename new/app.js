@@ -612,7 +612,7 @@ function drawRing(chart, progress, open, shape) {
   // Мягкая полоса кольца не гаснет, а постепенно сужается до толщины линии.
   bands(sharp, glow.tail, 1, 1 - thin);
   stroke(sharp, 0, 1, 0, .015 * size);
-  colour(sharp, .1 * half, .3 * half);
+  colour(sharp, .1 * half * (1 - thin), (.3 * (1 - thin) + .06) * half);
   soften(sharp, fade, chart.words);
   sharp.globalCompositeOperation = 'destination-out'; sharp.strokeStyle = '#000';
   // Над растёкшейся линией мягкий край кольца сходит на нет.
