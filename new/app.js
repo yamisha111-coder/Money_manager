@@ -506,11 +506,15 @@ function drawRing(chart, p, shape, lights = crest(chart, p)) {
     c.setTransform(...place); c.strokeStyle = c.fillStyle = '#fff'; c.lineJoin = 'round'; c.lineCap = 'butt';
   }
   // Цвет ложится поверх уже нарисованной формы. Куски чуть заходят друг под друга, без швов.
-  const colour = (c, d, width) => {
+  // У свечения над горизонтом соседние цвета перетекают один в другой (melt).
+  const tones = chart.pieces.map(({ ring, line }) => [0, 1].map(k => blendRgb(ring[k], line[k], thin)));
+  const colour = (c, d, width, melt = 0) => {
     c.globalCompositeOperation = 'source-atop';
-    chart.pieces.forEach(({ from, to, low, high, ring, line }, i, all) => {
-      const paint = c.createLinearGradient(...point(from), ...point(to));
-      [0, 1].forEach(k => paint.addColorStop(k, cssRgb(blendRgb(ring[k], line[k], thin))));
+    chart.pieces.forEach(({ from, to, low, high }, i, all) => {
+      const paint = c.createLinearGradient(...point(from), ...point(to)), [a, b] = tones[i], n = all.length;
+      paint.addColorStop(0, cssRgb(blendRgb(a, tones[(i + n - 1) % n][1], melt / 2)));
+      if (melt) paint.addColorStop(.5, cssRgb(blendRgb(a, b, .5)));
+      paint.addColorStop(1, cssRgb(blendRgb(b, tones[(i + 1) % n][0], melt / 2)));
       c.strokeStyle = paint;
       stroke(c, low - (i || closed ? .003 : .2), high + (i < all.length - 1 || closed ? .003 : .2), d, width);
     });
@@ -529,21 +533,8 @@ function drawRing(chart, p, shape, lights = crest(chart, p)) {
   const air = easeBetween(p, .12, .4) * (1 - easeBetween(p, .6, 1)); // у горизонта светится и воздух
   bands(soft, glow.shine, easeBetween(p, .08, .5), 1 + .9 * air);
   soft.lineCap = 'butt';
-  colour(soft, 0, .6 * size);
+  colour(soft, 0, .6 * size, easeBetween(p, .08, .35));
   light(soft, 1.2, .5);
-  // Под горизонтом темно: тело круга закрывает рассеянный свет, пока растёт.
-  const body = .8 * easeBetween(p, 0, .16) * (1 - easeBetween(p, .3, .8));
-  if (body > .004) {
-    soft.globalCompositeOperation = 'destination-over'; soft.globalAlpha = body; soft.fillStyle = chart.paper;
-    soft.beginPath(); trace(soft, 0, 1); soft.fill(); soft.globalAlpha = 1;
-  }
-  // На гребне свет выходит из-за горизонта: снаружи он ярче, внутри его прикрывает тело круга.
-  for (const [at, wide, level] of lights) {
-    const w = mix(.34, .8, Math.min(1, wide)) * size, h = .15 * size, glow = soft.createRadialGradient(0, 0, 0, 0, 0, 1);
-    for (const [k, a] of [[0, .5], [.25, .28], [.55, .08], [1, 0]]) glow.addColorStop(k, `rgba(255,255,255,${(a * level * chart.glint).toFixed(3)})`);
-    soft.save(); soft.globalCompositeOperation = 'destination-over'; soft.translate(half + at * span, top); soft.scale(w, h);
-    soft.fillStyle = glow; soft.fillRect(-1, -1, 2, 2); soft.restore();
-  }
 
   // Мягкая полоса кольца не гаснет, а постепенно сужается до толщины линии.
   bands(sharp, thin < .3 ? glow.tail : glow.tail.filter((_, i) => i % 2), 1, 1 - thin);
@@ -574,20 +565,36 @@ function drawRing(chart, p, shape, lights = crest(chart, p)) {
 
   // Низ круга гаснет раньше, чем дойдёт до плиток. На широком экране тают и бока, чтобы дуга не шла по списку.
   const floor = chart.floor - p * chart.travel, dusk = easeBetween(p, 0, .07);
-  if (dusk <= 0 || p >= 1) return;
-  const depth = Math.min(floor, top + mix(2.4, 1.6, easeBetween(p, .05, .2)) * radius), start = Math.max(top + 4, depth - mix(.9, 1.15, easeBetween(p, .05, .2)) * radius);
-  for (const c of [soft, sharp]) {
-    c.globalCompositeOperation = 'destination-out';
-    const paint = c.createLinearGradient(0, start, 0, depth);
-    for (let k = 0; k <= 4; k++) paint.addColorStop(k / 4, `rgba(0,0,0,${dusk * easeBetween(k / 4, 0, 1)})`);
-    c.fillStyle = paint; c.fillRect(box[0], start, box[1], chart.bottom - start);
-    if (chart.wings) c.globalAlpha = easeBetween(p, .04, .3) * (1 - easeBetween(p, .6, .85));
-    if (chart.wings) for (const [x, w] of [[-side, chart.wings], [size + side, -chart.wings]]) {
-      const edge = c.createLinearGradient(x, 0, x + w, 0);
-      edge.addColorStop(0, '#000'); edge.addColorStop(1, '#0000');
-      c.fillStyle = edge; c.fillRect(Math.min(x, x + w), chart.sky, Math.abs(w), chart.bottom - chart.sky);
+  if (dusk > 0 && p < 1) {
+    const depth = Math.min(floor, top + mix(2.4, 1.6, easeBetween(p, .05, .2)) * radius), start = Math.max(top + 4, depth - mix(.9, 1.15, easeBetween(p, .05, .2)) * radius);
+    for (const c of [soft, sharp]) {
+      c.globalCompositeOperation = 'destination-out';
+      const paint = c.createLinearGradient(0, start, 0, depth);
+      for (let k = 0; k <= 4; k++) paint.addColorStop(k / 4, `rgba(0,0,0,${dusk * easeBetween(k / 4, 0, 1)})`);
+      c.fillStyle = paint; c.fillRect(box[0], start, box[1], chart.bottom - start);
+      if (chart.wings) c.globalAlpha = easeBetween(p, .04, .3) * (1 - easeBetween(p, .6, .85));
+      if (chart.wings) for (const [x, w] of [[-side, chart.wings], [size + side, -chart.wings]]) {
+        const edge = c.createLinearGradient(x, 0, x + w, 0);
+        edge.addColorStop(0, '#000'); edge.addColorStop(1, '#0000');
+        c.fillStyle = edge; c.fillRect(Math.min(x, x + w), chart.sky, Math.abs(w), chart.bottom - chart.sky);
+      }
+      c.globalAlpha = 1;
     }
-    c.globalAlpha = 1;
+  }
+  soft.globalCompositeOperation = 'destination-over';
+  // Под горизонтом темно до самых плиток: тело круга закрывает рассеянный свет, пока растёт.
+  const body = .86 * easeBetween(p, 0, .16) * (1 - easeBetween(p, .42, .85));
+  if (body > .004) {
+    const paint = soft.createLinearGradient(0, Math.min(top + .8 * radius, floor - 70), 0, floor);
+    paint.addColorStop(0, chart.paper); paint.addColorStop(1, `${chart.paper}00`);
+    soft.globalAlpha = body; soft.fillStyle = paint; soft.beginPath(); trace(soft, 0, 1); soft.fill(); soft.globalAlpha = 1;
+  }
+  // На гребне свет выходит из-за горизонта: снаружи он ярче, внутри его прикрывает тело круга.
+  for (const [at, wide, level] of lights) {
+    const w = mix(.34, .8, Math.min(1, wide)) * size, h = .15 * size, glow = soft.createRadialGradient(0, 0, 0, 0, 0, 1);
+    for (const [k, a] of [[0, .5], [.25, .28], [.55, .08], [1, 0]]) glow.addColorStop(k, `rgba(255,255,255,${(a * level * chart.glint).toFixed(3)})`);
+    soft.save(); soft.translate(half + at * span, top); soft.scale(w, h);
+    soft.fillStyle = glow; soft.fillRect(-1, -1, 2, 2); soft.restore();
   }
 }
 
@@ -739,7 +746,7 @@ function measureFold() {
     if (x.from - before > 1e-5) chart.gaps.push({ mid, part: x.from - before });
   });
   chart.pieces[chart.pieces.length - 1].high = 1;
-  chart.paper = css.getPropertyValue('--paper').trim() || '#0D111B';
+  chart.paper = css.getPropertyValue('--paper').trim(); // в палитре он записан как #RRGGBB
   chart.glint = parseFloat(css.getPropertyValue('--glint')) || 0;
   // Плитки под кольцом: до них низ растущего круга должен погаснуть.
   const tiles = $('.mbtns'), below = tiles && tiles.getBoundingClientRect().top - rect.top;
