@@ -448,7 +448,7 @@ function ringProfiles(size, bloom) {
 const DROP = Array.from({ length: 41 }, (_, i) => (1 + Math.cos(Math.PI * i / 40)) / 2); // от низа к верху
 function foldShape(chart, open, wave = 0) {
   const { size, radius, lineY, span } = chart, x0 = size / 2, last = open >= .9995;
-  const top = mix(x0 - radius, lineY, easeBetween(open, 0, .5)), depth = last ? 0 : 2 * radius * (1 - open);
+  const top = mix(x0 - radius, lineY, easeBetween(open, 0, .5)), depth = last ? 0 : 2 * radius * (1 - open) * (1 - .45 * easeBetween(open, .38, .68));
   const wide = last ? span : span * easeBetween(open, .04, .6), bell = last ? 1 : easeBetween(open, .26, .72);
   const lift = mix(.5, 1.35, easeBetween(open, 0, .36)), peak = lift / (lift + .5), norm = radius / (peak ** lift * (1 - peak) ** .5);
   // Ширина капли на глубине v: круг с вытянутым верхом, тонкие усы у линии и пологий колокол.
@@ -596,7 +596,7 @@ function drawRing(chart, progress, open, shape) {
     c.setTransform(...place); c.strokeStyle = c.fillStyle = '#fff'; c.lineJoin = 'round'; c.lineCap = 'butt';
   }
 
-  const fade = .5 * easeBetween(open, .25, .55) * (1 - easeBetween(open, .7, 1));
+  const fade = .5 * easeBetween(open, .25, .55) * (1 - easeBetween(open, .62, .85));
   bands(soft, glow.halo, 1 - easeBetween(progress, .08, .8), mix(1, .4, thin));
   bands(soft, glow.shine, easeBetween(progress, .3, .95), 1);
   // Внутри капли лёгкая заливка: видно, что это жидкость, а не проволока.
