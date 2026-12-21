@@ -63,6 +63,15 @@ function pose(a, y, ms) {
     an.pause(); if (an.effect.getTiming().iterations === Infinity) an.currentTime = ms; else an.finish && an.finish();
   }
 }
+const PREP = {
+  focus: a => { a.inject('focusRing("home")'); },
+  note: a => { a.win.T.S.updateReady = { postMessage() {} }; a.win.T.render(); },
+  single: a => { a.win.T.S.tx = a.win.T.S.tx.filter(t => t.type !== 'expense' || t.cat === 'food'); a.win.T.render(); },
+  empty: a => { a.win.T.S.tx = []; a.win.T.render(); },
+  calm: a => { a.inject("Object.defineProperty(reduced, 'matches', { get: () => true }); render()"); },
+  old: a => { a.inject("delete window.ScrollTimeline; Object.defineProperty(window, 'ScrollTimeline', { value: undefined, configurable: true }); delete window.ScrollTimeline; render()"); },
+  ops: a => { a.win.T.S.tab = 'ops'; a.win.T.render(); },
+};
 async function grid() {
   const vs = g('v', 'v5').split(','), ps = g('p', '0,.25,.5,.75,1').split(',').map(Number), rows = [];
   const cw = W * SC, ch = H * SC, per = +g('per', Math.floor(innerWidth / cw));
@@ -70,7 +79,8 @@ async function grid() {
   for (const v of vs) for (const p of ps) rows.push([v, p]);
   await Promise.all(rows.map(async ([v, p], i) => {
     const a = await app(v, (i % per) * cw, Math.floor(i / per) * ch);
-    const [s, t] = range(a), y = Q.has('px') ? p : s + t * p;
+    for (const k of (g('prep') || '').split(',')) if (PREP[k]) { PREP[k](a); await wait(520); }
+    const [s, t] = a.win.T.chart() ? range(a) : [0, 0], y = Q.has('px') ? p : s + t * p;
     const ms = +g('t0', 4000) + i * +g('dt', 0);
     pose(a, y, ms); await wait(400); pose(a, y, ms); await raf(); await raf();
     a.win.T.stop();

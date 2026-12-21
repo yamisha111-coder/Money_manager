@@ -198,6 +198,7 @@ function render() {
   header.hidden = !period;
   const before = $('.orb .dial:not(.leaving)'), wasHome = before && before.dataset.key;
   header.innerHTML = period ? renderPbar(period) : '';
+  scroller.style.scrollSnapType = 'none'; // вернётся, когда остановки встанут на места
   $('#main').innerHTML = { home: renderHome, ops: renderOps, stats: renderStats, settings: renderSettings }[S.tab](period);
   const fab = S.tab === 'ops' || S.tab === 'stats';
   $('#addBtn').hidden = !fab; $('#app').classList.toggle('no-fab', !fab);
@@ -622,6 +623,7 @@ function bindFlights(chart) {
 function measureFold() {
   if (!chartMotion) return;
   const chart = chartMotion, css = getComputedStyle(document.documentElement);
+  scroller.style.scrollSnapType = 'none';
   const header = chart.header.offsetHeight;
   const rect = chart.orb.getBoundingClientRect();
   chart.size = chart.orb.offsetWidth;
@@ -644,6 +646,7 @@ function measureFold() {
   chart.stops[1].style.top = `${chart.start}px`;
   chart.stops[2].style.height = `${Math.max(0, scroller.scrollHeight - end)}px`;
   chart.stops[2].style.top = `${end}px`;
+  scroller.style.scrollSnapType = '';
 
   chart.radius = RING_RADIUS * chart.size / 2;
   chart.lineY = (chart.ticks ? 24 : 16) - (chart.gap - chart.start);
@@ -669,7 +672,7 @@ function bindFold() {
   const header = $('#pbar');
   header.style.removeProperty('--pinned');
   if (S.tab !== 'home') {
-    $('#main').style.minHeight = '';
+    $('#main').style.minHeight = scroller.style.scrollSnapType = '';
     return;
   }
   const main = $('#main'), layer = $('.fold-layer');
