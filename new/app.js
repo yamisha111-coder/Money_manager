@@ -436,8 +436,8 @@ function ringProfiles(size, bloom) {
   };
   const halo = blur(band, 7), shine = blur(line, .03 * size);
   return {
-    halo: glowBands(d => bloom * halo(d), -26, .21 * half + 24, 9),
-    shine: glowBands(d => .65 * shine(d), -.1 * size, .1 * size, 9),
+    halo: glowBands(d => bloom * halo(d), -26, .21 * half + 24, 8),
+    shine: glowBands(d => .65 * shine(d), -.1 * size, .1 * size, 7),
     tail: glowBands(band, -.02 * half, .22 * half, 14),
   };
 }
@@ -468,9 +468,10 @@ const ringLayers = [.5, 1].map(detail => {
   return { el, detail, c: el.getContext('2d') };
 });
 function sizeRing(chart) {
-  const top = Math.min(0, chart.lineY - RING_PAD - 4), side = Math.max(0, chart.span - chart.size / 2) + (mobileHome.matches ? RING_PAD : .35 * chart.size);
+  const top = Math.min(0, chart.lineY - RING_PAD - 4), side = Math.max(0, chart.span - chart.size / 2) + (mobileHome.matches ? RING_PAD : .1 * chart.size);
   const width = chart.size + 2 * side, height = chart.size + RING_PAD - top;
-  chart.side = side; chart.wings = mobileHome.matches ? 0 : .35 * chart.size;
+  chart.side = side; chart.wings = mobileHome.matches ? 0 : .3 * chart.size;
+  chart.sky = top; chart.bottom = chart.size + RING_PAD;
   for (const layer of ringLayers) {
     const ratio = Math.min(devicePixelRatio || 1, 2.5) * layer.detail, w = Math.round(width * ratio), h = Math.round(height * ratio);
     if (layer.el.width !== w || layer.el.height !== h) { layer.el.width = w; layer.el.height = h; }
@@ -519,7 +520,7 @@ function drawRing(chart, p, shape, lights = crest(chart, p)) {
     for (const [at, wide, level] of lights) {
       const x = half + at * span, w = 2 * wide * span * scale, paint = c.createLinearGradient(x - w, 0, x + w, 0);
       for (let k = 0; k <= 8; k++) paint.addColorStop(k / 8, `rgba(255,255,255,${(power * level * chart.glint * Math.exp(-((k / 2 - 2) ** 2))).toFixed(3)})`);
-      c.fillStyle = paint; c.fillRect(x - w, top - size, 2 * w, 2 * size);
+      c.fillStyle = paint; c.fillRect(x - w, top - 34, 2 * w, 68 + (turn > .6 ? .5 * size : w * w / (2 * rho)));
     }
   };
 
@@ -571,7 +572,7 @@ function drawRing(chart, p, shape, lights = crest(chart, p)) {
     sharp.globalAlpha = 1;
   }
 
-  // Низ круга гаснет раньше, чем дойдёт до плиток. На широком экране тают и бока.
+  // Низ круга гаснет раньше, чем дойдёт до плиток. На широком экране тают и бока, чтобы дуга не шла по списку.
   const floor = chart.floor - p * chart.travel, dusk = easeBetween(p, 0, .07);
   if (dusk <= 0 || p >= 1) return;
   const depth = Math.min(floor, top + mix(2.4, 1.6, easeBetween(p, .05, .2)) * radius), start = Math.max(top + 4, depth - mix(.9, 1.15, easeBetween(p, .05, .2)) * radius);
@@ -579,12 +580,14 @@ function drawRing(chart, p, shape, lights = crest(chart, p)) {
     c.globalCompositeOperation = 'destination-out';
     const paint = c.createLinearGradient(0, start, 0, depth);
     for (let k = 0; k <= 4; k++) paint.addColorStop(k / 4, `rgba(0,0,0,${dusk * easeBetween(k / 4, 0, 1)})`);
-    c.fillStyle = paint; c.fillRect(box[0], start, box[1], 2 * size);
+    c.fillStyle = paint; c.fillRect(box[0], start, box[1], chart.bottom - start);
+    if (chart.wings) c.globalAlpha = easeBetween(p, .04, .3) * (1 - easeBetween(p, .6, .85));
     if (chart.wings) for (const [x, w] of [[-side, chart.wings], [size + side, -chart.wings]]) {
       const edge = c.createLinearGradient(x, 0, x + w, 0);
       edge.addColorStop(0, '#000'); edge.addColorStop(1, '#0000');
-      c.fillStyle = edge; c.fillRect(Math.min(x, x + w), -size, Math.abs(w), 3 * size);
+      c.fillStyle = edge; c.fillRect(Math.min(x, x + w), chart.sky, Math.abs(w), chart.bottom - chart.sky);
     }
+    c.globalAlpha = 1;
   }
 }
 
@@ -620,7 +623,7 @@ function linkFold(chart) {
   follow(chart, chart.dial, p => ({ transform: `translateY(${p * travel - rise * ringRise(p)}px)` }));
   // Рассеянный свет растёт вместе с кругом от той же верхней точки, тёмная середина тоже.
   chart.diffuse.style.transformOrigin = `50% ${size / 2 - chart.radius - chart.diffuse.offsetTop}px`;
-  follow(chart, chart.diffuse, p => ({ transform: `scale(${Math.min(2.6, (1 - Math.min(p, .9)) ** -RING_GROWTH)})` }));
+  follow(chart, chart.diffuse, p => ({ transform: `scale(${Math.min(chart.wings ? 1.3 : 2.4, (1 - Math.min(p, .9)) ** -RING_GROWTH)})` }));
   follow(chart, chart.ambient, p => ({ opacity: 1 - easeBetween(p, .1, .8) }));
   follow(chart, chart.center, p => ({ transform: `translateY(${p * travel / 2}px) scale(${1 - .22 * foldOpen(p)})` }));
   follow(chart, chart.svg, p => ({ opacity: easeBetween(p, .2, .95), transform: `translateY(${lineY - .34 * size + .16 * size * (1 - foldOpen(p))}px) scaleX(${mix(.86, 1, foldOpen(p)) * chart.span / (.47 * size)})` }));

@@ -54,6 +54,10 @@ async function app(v, x, y, sc = SC, w = W, h = H, dark = DARK) {
   if (Q.has('dpr')) Object.defineProperty(win, 'devicePixelRatio', { get: () => +Q.get('dpr') });
   win.addEventListener('error', e => say(v + ' ERR ' + e.message + ' ' + e.lineno));
   inject('window.T = { S, render: () => render(), draw: () => drawFold(), wave: w => typeof sweep === "function" && drawRing(chartMotion, 1, foldShape(chartMotion, 1), sweepLights(w)), calm: () => { if (typeof sweep === "function") sweep = () => {}; }, chart: () => chartMotion, stop: () => typeof stopFoldSnap === "function" && chartMotion && stopFoldSnap(chartMotion) }');
+  const X = g('x', '').split(','); // отключить часть слоёв, чтобы найти дорогую
+  if (X.includes('nodiff')) inject('{ const l = linkFold; linkFold = c => { l(c); c.links.forEach(a => { if (a.effect.target === c.diffuse) a.cancel(); }); }; }');
+  if (X.includes('nosweep')) inject('sweep = () => {};');
+  if (X.includes('noring')) inject('drawRing = () => {};');
   for (let i = 0; i < 200 && !(win.T.S.tab && doc.querySelector('#view, .orb')); i++) await wait(25);
   await doc.fonts.ready; win.T.render(); await raf();
   return { f, win, doc, inject, sc: doc.querySelector('#app') };
