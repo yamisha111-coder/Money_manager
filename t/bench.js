@@ -85,7 +85,85 @@ async function caps() {
   o.frame = ((ts[59] - ts[0]) / 59).toFixed(2);
   say(JSON.stringify(o, null, 1));
 }
-const MODES = { grid, caps };
+// ---- жесты: палец и инерция задаются по времени, как их двигал бы телефон
+const ease = t => t * t * (3 - 2 * t), clamp = t => Math.max(0, Math.min(1, t));
+// Доводка браузера: каждые 16 мс остаток пути сокращается до 0,9 прежнего.
+const nativeSnap = (from, to) => { const D = to - from, n = Math.log(1 + Math.abs(D) / 9) / -Math.log(.9); return { ms: n * 16, y: t => from + D * (1 - .9 ** (t / 16)) / (1 - .9 ** n) }; };
+const glide = (from, to, ms) => ({ ms, y: t => from + (to - from) * ease(clamp(t / ms)) });
+const fling = (from, dist, tau = 130) => ({ ms: tau * Math.log(Math.abs(dist) / .5), y: t => from + dist * (1 - Math.exp(-t / tau)) });
+const linear = pts => ({ ms: pts[pts.length - 1][0], y: t => { let i = pts.findIndex(p => p[0] >= t); if (i < 1) i = i ? pts.length - 1 : 1; const [a, b] = [pts[i - 1], pts[i]]; return a[1] + (b[1] - a[1]) * clamp((t - a[0]) / (b[0] - a[0])); } });
+function gestures(T, isNew) {
+  return {
+    'медленно вниз': { drag: glide(0, T, 1200), after: null },
+    'смахнул вниз': { drag: linear([[0, 0], [30, .03 * T], [110, .24 * T]]), after: isNew ? nativeSnap(.24 * T, T) : fling(.24 * T, .34 * T) },
+    'бросил на середине': { drag: linear([[0, 0], [450, .56 * T], [650, .56 * T]]), after: isNew ? glide(.56 * T, T, 320) : null },
+    'туда и обратно': { drag: linear([[0, 0], [350, .7 * T], [420, .7 * T], [700, .3 * T], [760, .3 * T]]), after: isNew ? glide(.3 * T, 0, 300) : null },
+    'назад к кольцу': { start: T, drag: linear([[0, T], [30, .97 * T], [110, .74 * T]]), after: isNew ? nativeSnap(.74 * T, 0) : fling(.74 * T, -.32 * T) },
+  };
+}
+async function runGesture(a, S0, gest, tail = 900) {
+  const { win, sc } = a, doc = a.doc, el = doc.querySelector('.orb');
+  let mute = false, scrollAt = 0;
+  const stop = e => { if (mute) e.stopImmediatePropagation(); };
+  const mark = () => { scrollAt = win.performance.now(); };
+  win.addEventListener('scrollend', stop, true); win.addEventListener('scroll', mark, true);
+  const touch = (type, y) => { const t = new win.Touch({ identifier: 1, target: el, clientX: 180, clientY: 400 - y }); el.dispatchEvent(new win.TouchEvent(type, { bubbles: true, cancelable: true, touches: type === 'touchend' ? [] : [t], changedTouches: [t] })); };
+  sc.scrollTop = S0 + (gest.start || 0); await wait(500);
+  const rows = [], ch = new MessageChannel(); let open = null;
+  ch.port1.onmessage = () => { if (open) { open.work = win.performance.now() - open.t0; open = null; } };
+  let phase = 'drag', from = null, last = null; mute = true;
+  await new Promise(done => {
+    const tick = now => {
+      if (from === null) { from = now; touch('touchstart', gest.start || 0); }
+      const t0 = scrollAt && win.performance.now() - scrollAt < 30 ? scrollAt : win.performance.now(); scrollAt = 0;
+      let t = now - from;
+      const row = { t: now, dt: last === null ? 0 : now - last, y: sc.scrollTop - S0, t0 }; last = now; rows.push(row); open = row; ch.port2.postMessage(0);
+      if (phase === 'drag') {
+        sc.scrollTop = S0 + gest.drag.y(Math.min(t, gest.drag.ms)); touch('touchmove', sc.scrollTop);
+        if (t >= gest.drag.ms) { touch('touchend', sc.scrollTop); phase = gest.after ? 'after' : 'free'; from = now; if (!gest.after) mute = false; }
+      } else if (phase === 'after') {
+        sc.scrollTop = S0 + gest.after.y(Math.min(t, gest.after.ms));
+        if (t >= gest.after.ms) { phase = 'free'; from = now; mute = false; }
+      } else if (t > tail) return done();
+      win.requestAnimationFrame(tick);
+    };
+    win.requestAnimationFrame(tick);
+  });
+  win.removeEventListener('scrollend', stop, true); win.removeEventListener('scroll', mark, true);
+  return rows;
+}
+const stat = list => { const s = [...list].sort((a, b) => a - b), q = p => s[Math.min(s.length - 1, Math.floor(p * s.length))]; return { avg: s.reduce((a, b) => a + b, 0) / s.length, p50: q(.5), p95: q(.95), max: s[s.length - 1] }; };
+async function perf() {
+  const out = {}, reps = +g('reps', 3), f1 = x => +x.toFixed(1), only = g('only');
+  for (const v of g('v', 'v5,new').split(',')) {
+    document.getElementById('stage').innerHTML = '';
+    const a = await app(v, 0, 0), [S0, T] = range(a); a.sc.style.scrollSnapType = 'none'; await wait(900);
+    out[v] = {};
+    for (const [name, gest] of Object.entries(gestures(T, v !== 'v5'))) {
+      if (only && !name.includes(only)) continue;
+      const moving = [], dts = []; let trace = null, freeze = 0;
+      for (let k = 0; k < reps; k++) {
+        const rows = await runGesture(a, S0, gest);
+        rows.forEach((r, i) => { if (i > 1 && Math.abs(r.y - rows[i - 1].y) > .05) { dts.push(r.dt); if (r.work) moving.push(r.work); } });
+        const t0 = rows[0].t; if (!k) trace = rows.map(r => [Math.round(r.t - t0), +(r.y / T).toFixed(3)]);
+      }
+      const w = stat(moving), d = stat(dts);
+      out[v][name] = { frames: dts.length, dt: [f1(d.avg), f1(d.p95), f1(d.max)], late: dts.filter(x => x > 20).length, work: [f1(w.avg), f1(w.p95), f1(w.max)], trace: Q.has('trace') ? trace : undefined };
+    }
+  }
+  document.getElementById('stage').innerHTML = '';
+  say(JSON.stringify(out));
+}
+// Обе версии в одном кадре: кадры по расписанию «время, доля сворачивания».
+async function film() {
+  const at = JSON.parse(g('at')), cw = W * SC, ch = H * SC, per = Math.floor(innerWidth / cw);
+  await Promise.all(at.map(async ([v, p, ms], i) => {
+    const a = await app(v, (i % per) * cw, Math.floor(i / per) * ch), [s, t] = range(a);
+    pose(a, s + t * p, ms); await wait(500); pose(a, s + t * p, ms); await raf(); await raf(); a.win.T.stop();
+  }));
+  await wait(600);
+}
+const MODES = { grid, caps, perf, film };
 const say = t => { const o = document.getElementById('out'); o.style.display = 'block'; o.textContent += t + '\n'; };
 addEventListener('error', e => say('ERR ' + e.message)); addEventListener('unhandledrejection', e => say('REJ ' + (e.reason && e.reason.stack || e.reason)));
 (async () => { if (g('m') !== 'caps') await seed(); await MODES[g('m', 'grid')](); document.title = 'ГОТОВО'; const r = document.getElementById('ready'); r.hidden = false; r.textContent = 'ready'; r.style.cssText = 'position:fixed;right:0;bottom:0;font-size:8px;opacity:.01'; })();
