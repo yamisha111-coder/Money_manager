@@ -234,7 +234,7 @@ for (let i = 0; i < 48; i++) { const x = i / 47; CLIP.push([+(.5 - .5 * Math.sin
 for (const p of [0, 1]) for (let k = 1; k <= 7; k++) CLIP.push([p, p ? 6000 + 250 * k : 6000 - 250 * k]);
 for (let i = 0; i < 10; i++) CLIP.push([1, 6000, +(-3.6 + .6 * i).toFixed(1)]);
 async function clip() {
-  const sc = 4 / 3, crop = 372, N = 8, hold = +g('hold', 5000), v = g('v', 'new');
+  const sc = 1.125, crop = 440, N = 8, hold = +g('hold', 5000), v = g('v', 'new');
   const cells = await Promise.all(Array.from({ length: N }, async (_, i) => {
     const a = await app(v, (i % 4) * W * sc, Math.floor(i / 4) * crop * sc, sc, W, H, !!g('dark'));
     a.f.parentElement.style.height = crop * sc + 'px'; a.win.T.calm();
