@@ -464,7 +464,7 @@ function sizeRing(chart) {
 
 function drawRing(chart, progress, at) {
   const c = ringContext, { ratio, top } = chart.box;
-  const thin = easeBetween(progress, 0, .62), calm = 1 - easeBetween(progress, 0, .3);
+  const thin = easeBetween(progress, .03, .97), calm = 1 - easeBetween(progress, 0, .3);
   c.setTransform(1, 0, 0, 1, 0, 0);
   c.clearRect(0, 0, ringCanvas.width, ringCanvas.height);
   c.setTransform(ratio, 0, 0, ratio, RING_PAD * ratio, -top * ratio);
@@ -472,24 +472,25 @@ function drawRing(chart, progress, at) {
     const n = Math.max(1, Math.ceil((to - from) * 80));
     for (let i = 0; i <= n; i++) { const p = at(mix(from, to, i / n), d); if (i) c.lineTo(p[0], p[1]); else c.moveTo(p[0], p[1]); }
   };
-  const bands = (list, power, each) => {
+  const bands = (list, power, scale, each) => {
+    if (power < .004 || scale < .02) return;
     let below = 0;
     for (const { mid, width, alpha } of list) {
       const level = alpha * power;
       c.globalAlpha = (level - below) / (1 - below); below = level;
-      c.lineWidth = width; c.beginPath(); each(mid); c.stroke();
+      c.lineWidth = width * scale; c.beginPath(); each(mid * scale); c.stroke();
     }
   };
   const whole = d => trace(0, 1, d), sectors = d => chart.sectors.forEach(([from, to]) => trace(from, to, d));
 
-  // Сначала форма и мягкие края, потом цвет поверх уже нарисованного.
+  // Сначала форма и мягкие края, потом цвет поверх уже нарисованного. Мягкая полоса
+  // кольца не гаснет, а постепенно сужается до толщины линии.
   c.globalCompositeOperation = 'source-over';
   c.strokeStyle = '#fff'; c.lineJoin = 'round'; c.lineCap = 'round';
-  const halo = 1 - easeBetween(progress, 0, .55), shine = easeBetween(progress, .3, .95);
-  if (halo > 0) bands(chart.glow.halo, halo, whole);
-  if (shine > 0) bands(chart.glow.shine, shine, whole);
+  bands(chart.glow.halo, 1 - easeBetween(progress, .08, .85), mix(1, .4, thin), whole);
+  bands(chart.glow.shine, easeBetween(progress, .3, .95), 1, whole);
   c.lineCap = 'butt';
-  if (thin < 1) bands(chart.glow.tail, 1 - thin, sectors);
+  bands(chart.glow.tail, 1, 1 - thin, sectors);
   c.globalAlpha = 1; c.lineWidth = .015 * chart.size;
   c.beginPath(); sectors(0); c.stroke();
 
