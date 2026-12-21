@@ -13,10 +13,23 @@ const list = parts.map(x => { const off = x.a >= cut - 1e-9 ? -1 : 0; return { .
 const low = list[0].a; // линия: место s = угол - low
 const GAP = .0032;
 for (const x of list) { x.a += GAP; x.b -= GAP; x.m = (x.a + x.b) / 2; x.h = (x.b - x.a) / 2; x.lx = (x.m - low - .5) * 2 * SPAN; x.lh = x.h * 2 * SPAN; }
+// То же, но нижняя категория делится по нижней точке, как в приложении сейчас.
+const halves = parts.flatMap(x => x.a < .5 && x.b > .5 ? [{ ...x, b: .5 }, { ...x, a: -.5, b: x.b - 1 }] : x.a >= .5 ? [{ ...x, a: x.a - 1, b: x.b - 1 }] : [x])
+  .map(x => { const a = x.a > -.5 ? x.a + GAP : x.a, b = x.b < .5 ? x.b - GAP : x.b; return { ...x, a, b, m: (a + b) / 2, h: (b - a) / 2 }; });
 const top = p => mix(CY - R, LY, ss(p, 0, .8));
 // Дуга с центром в точке, поворотом, полудлиной и кривизной: точка на расстоянии q от середины.
 function bend(cx, cy, turn, half, k, u) { const q = half * u, a = k * q; const x = Math.abs(k) < 1e-5 ? q : Math.sin(a) / k, y = Math.abs(k) < 1e-5 ? 0 : (1 - Math.cos(a)) / k; const c = Math.cos(turn), s = Math.sin(turn); return [cx + x * c - y * s, cy + x * s + y * c]; }
+// Горизонт: камера летит к кольцу, круг растёт целиком, низ растворяется, верх становится линией.
+const horizon = (pow, hold, gone) => Object.assign((x, u, p) => {
+  const s = mix(x.a, x.b, (u + 1) / 2) * 2, q = (1 - p) ** pow, rho = R / Math.max(1e-4, q);
+  const alpha = mix(PI, Math.min(PI, SPAN / rho), p >= 1 ? 1 : ss(p, hold, .62)), ph = s * alpha, flat = q < .002;
+  const X = flat ? s * SPAN : rho * Math.sin(ph), y = flat ? 0 : rho * (1 - Math.cos(ph));
+  const melt = ss(p, 0, gone), low = 1 - melt * ss(y, mix(1.5, .55, melt) * R, mix(2.05, 1.5, melt) * R);
+  const tip = ss(p, hold * .7, hold + .04) * (1 - ss(p, .5, .8)), ends = 1 - tip * ss(Math.abs(s), .62, .98);
+  return [X, top(p) + y, low * ends, 1 - q, 1, Math.exp(-((X / mix(26, 240, ss(p, .1, 1))) ** 2)) * ss(p, .06, .3) * (1 - ss(p, .55, 1))];
+}, { halves: true });
 const I = {
+  hz22: horizon(2.2, .13, .2), hz18: horizon(1.8, .16, .24), hz26: horizon(2.6, .1, .18),
   // Каждая категория сама летит на своё место и распрямляется; верхние первыми, нижние следом, в обход суммы.
   wings(x, u, p) {
     const far = Math.abs(x.m) / .6, t = clamp((p - .3 * far) / (1 - .3)), e = inout(t) * .35 + soft(t) * .65, th = x.m * TAU;
@@ -76,16 +89,17 @@ function cell(c, idea, p, ox, oy) {
   const dark = c.createRadialGradient(180, mix(CY, 157, p), 0, 180, mix(CY, 157, p), 105); dark.addColorStop(0, 'rgba(13,17,27,.95)'); dark.addColorStop(.75, 'rgba(13,17,27,.8)'); dark.addColorStop(1, 'rgba(13,17,27,0)'); c.fillStyle = dark; c.globalAlpha = 1 - .55 * p; c.fillRect(0, 60, CW, 340); c.globalAlpha = 1;
   const layers = idea === 'wave' ? [0, 1] : [0], N = 40;
   c.lineCap = 'butt'; c.globalCompositeOperation = 'lighter';
-  for (const layer of layers) for (const x of list) {
+  for (const layer of layers) for (const x of I[idea].halves ? halves : list) {
     const pts = []; for (let i = 0; i <= N; i++) { const q = I[idea](x, 2 * i / N - 1, p, layer); q[0] += 180; pts.push(q); }
     const e = pts[N >> 1][3] ?? p, fat = pts[N >> 1][4] || 1;
-    const draw = (w, a, off = 0) => { for (let i = 0; i < N; i++) { const A = pts[i], B = pts[i + 1], al = a * (A[2] + B[2]) / 2; if (al < .004) continue; const dx = B[0] - A[0], dy = B[1] - A[1], l = Math.hypot(dx, dy) || 1, nx = dy / l * off, ny = -dx / l * off, o = i < N - 1 ? .35 / l : 0; c.strokeStyle = rgba(x.c, al); c.lineWidth = w; c.beginPath(); c.moveTo(A[0] + nx, A[1] + ny); c.lineTo(B[0] + nx + dx * o, B[1] + ny + dy * o); c.stroke(); } };
+    const draw = (w, a, off = 0) => { for (let i = 0; i < N; i++) { const A = pts[i], B = pts[i + 1], al = a * (A[2] + B[2]) / 2; if (al < .004) continue; const dx = B[0] - A[0], dy = B[1] - A[1], l = Math.hypot(dx, dy) || 1, nx = dy / l * off, ny = -dx / l * off, o = i < N - 1 ? .35 / l : 0; c.strokeStyle = rgba(x.c, al); c.lineWidth = w; if (off === 'x') continue; c.beginPath(); c.moveTo(A[0] + nx, A[1] + ny); c.lineTo(B[0] + nx + dx * o, B[1] + ny + dy * o); c.stroke(); } };
     const ring = 1 - ss(e, 0, .6);
     for (const w of [40, 32, 24, 17, 11]) draw(w, .05 * (1 + .3 * ring));
     if (ring > .02) for (let k = 0; k < 7; k++) draw(15 - 2 * k, .14 * ring, (15 - 2 * k) / 2);
     c.globalCompositeOperation = 'source-over';
     if (fat > 1.02 || Q.has('round')) { c.lineCap = 'round'; c.strokeStyle = x.c; c.lineWidth = 4.2 * fat; c.globalAlpha = pts[N >> 1][2]; c.beginPath(); pts.forEach((q, i) => i ? c.lineTo(q[0], q[1]) : c.moveTo(q[0], q[1])); c.stroke(); c.globalAlpha = 1; c.lineCap = 'butt'; } else draw(4.2, 1);
     c.globalCompositeOperation = 'lighter';
+    if (pts[0][5] !== undefined) for (let i = 0; i < N; i++) { const A = pts[i], B = pts[i + 1], k = (A[5] + B[5]) / 2 * A[2]; if (k < .01) continue; for (const [w, a] of [[4.2, .75], [9, .16], [18, .09], [34, .05]]) { c.strokeStyle = `rgba(255,255,255,${k * a})`; c.lineWidth = w; c.beginPath(); c.moveTo(A[0], A[1]); c.lineTo(B[0], B[1]); c.stroke(); } }
   }
   c.globalCompositeOperation = 'source-over';
   const ty = mix(247, 157, p), ts = 1 - .22 * p; c.textAlign = 'center'; c.fillStyle = '#A2ACC3'; c.font = `600 ${14 * ts}px Onest`; c.fillText('Итог за декабрь', 180, ty - 14 * ts); c.fillStyle = '#F2F5FD'; c.font = `600 ${31 * ts}px Onest`; c.fillText('+31 340 ₽', 180, ty + 22 * ts);
