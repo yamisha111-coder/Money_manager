@@ -595,7 +595,7 @@ function drawRing(chart, p, shape, lights = crest(chart, p)) {
   soft.globalCompositeOperation = 'destination-over';
   // На гребне свет выходит из-за горизонта: снаружи он ярче, внутри его прикрывает тело круга.
   for (const [at, wide, level] of lights) {
-    const w = mix(.34, .8, Math.min(1, wide)) * size, h = .15 * size, glow = soft.createRadialGradient(0, 0, 0, 0, 0, 1);
+    const w = mix(.34, .8, Math.min(1, wide)) * size, h = Math.min(.15 * size, top - chart.sky), glow = soft.createRadialGradient(0, 0, 0, 0, 0, 1);
     for (const [k, a] of [[0, .5], [.25, .28], [.55, .08], [1, 0]]) glow.addColorStop(k, `rgba(255,255,255,${(a * level * chart.glint).toFixed(3)})`);
     soft.save(); soft.translate(half + at * span, top); soft.scale(w, h);
     soft.fillStyle = glow; soft.fillRect(-1, -1, 2, 2); soft.restore();
