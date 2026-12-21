@@ -661,7 +661,9 @@ function drawFold() {
       const [x, y] = place(s), [x0, y0] = home(s);
       el.style.translate = `${(x - x0).toFixed(2)}px ${(y - y0).toFixed(2)}px`;
       // Над плитками значки гаснут, чтобы не ложиться на цифры.
-      if (list === chart.rays) el.style.setProperty('--clear', (1 - easeBetween(y + .1 * chart.size * progress, chart.floor - progress * chart.travel - 70, chart.floor - progress * chart.travel - 34)).toFixed(3));
+      if (list !== chart.rays) continue;
+      const low = y + .16 * chart.size * (y0 - chart.size / 2) / chart.radius, floor = chart.floor - progress * chart.travel;
+      el.style.setProperty('--clear', (1 - easeBetween(progress, 0, .08) * easeBetween(low, floor - 60, floor - 20)).toFixed(3));
     }
   }
 }
