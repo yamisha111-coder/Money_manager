@@ -15,7 +15,7 @@ const CS_IMG = 'https://community.akamai.steamstatic.com/economy/image/';
 const CS_PRE = 'i0CoZ81Ui0m-9KwlBY1L_18myuGuq1wfhWSaZgMttyVfPaERSR0Wqmu7LAocG';
 const STEAM_FEE = 1.15; // 5% Steam и 10% игра, сверх того, что получает продавец
 
-const csEmpty = () => ({ version: 1, rate: .7, cur: null, unit: 'real', items: [], deals: [] });
+const csEmpty = () => ({ version: 1, rate: .7, cur: null, unit: 'real', items: [], deals: [], files: [] });
 // Копия приходит из файла, поэтому берём только то, что похоже на наши записи.
 function csClean(raw) {
   const base = csEmpty(), num = v => (Number.isFinite(v) ? Math.round(v) : 0), day = s => /^\d{4}-\d{2}-\d{2}$/.test(s);
@@ -26,7 +26,8 @@ function csClean(raw) {
   const known = new Set(items.map(x => x.id));
   const deals = raw.deals.filter(d => d && d.id && CS_DEALS[d.kind] && day(d.date) && (!d.item || known.has(d.item)) && (!/buy|sell/.test(d.kind) || (d.item && d.qty > 0 && d.price >= 0)))
     .map(d => ({ ...d, id: String(d.id), ...(d.item ? { qty: num(d.qty), price: num(d.price), pay: d.pay === 'real' ? 'real' : 'steam' } : { real: num(d.real), steam: num(d.steam) }), note: String(d.note || '') }));
-  return { ...base, rate: raw.rate > 0 && raw.rate < 1000 ? raw.rate : base.rate, cur: CURRENCIES.includes(raw.cur) ? raw.cur : null, unit: raw.unit === 'steam' ? 'steam' : 'real', skipOld: !!raw.skipOld, items, deals };
+  return { ...base, rate: raw.rate > 0 && raw.rate < 1000 ? raw.rate : base.rate, cur: CURRENCIES.includes(raw.cur) ? raw.cur : null, unit: raw.unit === 'steam' ? 'steam' : 'real', skipOld: !!raw.skipOld, items, deals,
+    files: (Array.isArray(raw.files) ? raw.files : []).filter(f => f && f.id).map(f => ({ id: String(f.id), name: String(f.name || 'Файл'), at: day(f.at) ? f.at : today() })) };
 }
 
 // ---------- деньги двух видов
@@ -56,12 +57,13 @@ function csCalc(until = '9999-12-31', deals = csOrder(S.cs.deals), k = S.cs.rate
     else if (d.kind === 'cashout') { r.steam -= d.steam; r.back += d.real; r.swap += d.real - k * d.steam; }
     else if (d.kind === 'spend') { r.steam -= d.steam; r.games += d.steam; }
     else if (d.kind === 'fix') { r.steam += d.steam; r.start += d.steam; }
-    else if (d.kind === 'buy') { p.qty += d.qty; if (d.pay === 'steam') { r.steam -= sum; p.s += sum; } else { r.paid += sum; p.r += sum; } }
+    // Давняя сделка за Steam: сегодняшний баланс она не меняет, деньги пришли и ушли в тот же день.
+    else if (d.kind === 'buy') { p.qty += d.qty; if (d.pay === 'steam') { if (d.past) r.start += sum; else r.steam -= sum; p.s += sum; } else { r.paid += sum; p.r += sum; } }
     else if (d.kind === 'sell') {
       if (d.qty > p.qty) { r.short = r.short || d; continue; }
       const part = d.qty / p.qty, s = p.s * part, q = p.r * part, cost = k * s + q;
       p.s -= s; p.r -= q; p.qty -= d.qty; if (!p.qty) p.s = p.r = 0;
-      if (d.pay === 'steam') r.steam += sum; else r.back += sum;
+      if (d.pay !== 'steam') r.back += sum; else if (d.past) r.start -= sum; else r.steam += sum;
       const gain = (d.pay === 'steam' ? k * sum : sum) - cost;
       p.sold += d.qty; p.gain += gain; p.base += cost; r.sold += gain;
     }
@@ -70,8 +72,9 @@ function csCalc(until = '9999-12-31', deals = csOrder(S.cs.deals), k = S.cs.rate
 }
 // Цена предмета по дням, в настоящих деньгах: вписанные цены и цены покупок. Между ними прямая.
 function csSeries(item, k = S.cs.rate) {
+  if (csBuys.cs !== S.cs) { csBuys = { cs: S.cs, by: new Map() }; for (const d of csOrder(S.cs.deals)) if (d.kind === 'buy' && d.price) csBuys.by.set(d.item, (csBuys.by.get(d.item) || []).concat(d)); }
   const by = new Map();
-  for (const d of csOrder(S.cs.deals)) if (d.item === item.id && d.kind === 'buy' && d.price) by.set(d.date, { v: d.pay === 'steam' ? k * d.price : d.price, own: false });
+  for (const d of csBuys.by.get(item.id) || []) by.set(d.date, { v: d.pay === 'steam' ? k * d.price : d.price, own: false });
   for (const p of item.prices) by.set(p.d, { v: p.u === 's' ? k * p.p : p.p, own: true });
   return [...by].map(([d, x]) => ({ d, ...x })).sort((a, b) => a.d.localeCompare(b.d));
 }
@@ -82,7 +85,12 @@ function csPriceAt(series, date) {
   const a = series[i - 1], b = series[i];
   return a.v + (b.v - a.v) * daysBetween(a.d, date) / daysBetween(a.d, b.d);
 }
+let csMemo = { cs: null }, csBuys = { cs: null };
 function csPortfolio() {
+  if (csMemo.cs !== S.cs) csMemo = { cs: S.cs, value: csCount() };
+  return csMemo.value;
+}
+function csCount() {
   const k = S.cs.rate, c = csCalc(), rows = [], done = [];
   let held = 0, cost = 0;
   for (const [id, p] of c.pos) {
@@ -106,7 +114,7 @@ const csHeld = () => csPortfolio().rows;
 // ---------- картинки
 const csColor = item => CS_BOX[item.type] || item.tone;
 const csSrc = (img, size) => (!img ? '' : img.startsWith('https://cdn.steamstatic.com/') ? img : CS_IMG + img.replace('~', CS_PRE) + `/${size}fx${size}f`);
-const csPic = (item, size = 128) => `<span class="pic">${ico(CS_TYPES[item.type][1], 24, 1.6)}${item.img ? `<img alt="" decoding="async" referrerpolicy="no-referrer" src="${esc(csSrc(item.img, size))}" onload="this.parentNode.classList.add('seen')" onerror="this.remove()">` : ''}</span>`;
+const csPic = (item, size = 128) => `<span class="pic">${ico(CS_TYPES[item.type][1], 24, 1.6)}${item.img ? `<img alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" src="${esc(csSrc(item.img, size))}" onload="this.parentNode.classList.add('seen')" onerror="this.remove()">` : ''}</span>`;
 const csTile = item => `<span class="cs-tile" style="--tone:${csColor(item)}">${csPic(item)}</span>`;
 // «AK-47 | Redline (Field-Tested)» читается быстрее как «AK-47 | Redline» и «FT».
 function csName(item) {
@@ -117,14 +125,20 @@ function csName(item) {
 // ---------- лента предметов: медленно едет, после обновления цен крутится, как при открытии кейса
 const REEL_STEP = 116, REEL_SPEED = 15;
 let reel = null, reelSpun = false;
+function reelRows(rows) {
+  const list = rows.slice(0, 24), best = csBest(rows);
+  if (best && !list.includes(best)) list.splice(6, 1, best);
+  return list;
+}
 function reelHtml(rows) {
-  const items = rows.length ? rows.slice(0, 24) : [[0, 5], [1, 0], [0, 3], [9, 4], [4, 2], [0, 6], [2, 0], [0, 1]].map(([type, t]) => ({ item: { id: '', name: '', type, tone: CS_TONES[t], img: '' } }));
+  const items = rows.length ? reelRows(rows) : [[0, 5], [1, 0], [0, 3], [9, 4], [4, 2], [0, 6], [2, 0], [0, 1]].map(([type, t]) => ({ item: { id: '', name: '', type, tone: CS_TONES[t], img: '' } }));
   const loop = Array.from({ length: Math.max(1, Math.ceil(9 / items.length)) }, () => items).flat();
   const cell = ({ item, rate }) => `<button type="button" class="reel-cell" ${item.id ? `data-act="cs-item" data-id="${esc(item.id)}" aria-label="${esc(item.name)}"` : 'disabled'} tabindex="-1" style="--tone:${csColor(item)}">${csPic(item, 192)}${item.id && rate !== null ? `<i class="${csTone(rate * 100)}">${pct(rate)}</i>` : ''}</button>`;
   return `<div class="cs-reel" data-loop="${loop.length}"><div class="reel-track">${loop.concat(loop.slice(0, 9)).map(cell).join('')}</div><span class="reel-mark"></span></div>`;
 }
 function bindReel(rows) {
   const box = $('.cs-reel'); if (reel) cancelAnimationFrame(reel.raf);
+  rows = reelRows(rows);
   if (!box) { reel = null; return; }
   const track = $('.reel-track', box), n = +box.dataset.loop, old = reel, now = performance.now();
   reel = { box, track, n, loop: n * REEL_STEP, rows, pos: old ? (old.free ? old.pos + (now - old.free) / 1000 * REEL_SPEED : old.pos) : REEL_STEP / 2, free: 0, raf: 0 };
@@ -175,7 +189,7 @@ function renderCs() {
     <div class="pnav cs-top"><h1>Инвестиции <span>в кс</span></h1>${empty ? '' : `<button class="icon" type="button" data-act="cs-prices" aria-label="Обновить цены" title="Обновить цены">${ico('refresh-cw', 19)}</button>`}</div>`;
   if (empty) return `<div id="view" class="cs">${head}${reelHtml([])}
     <div class="cs-empty"><b>Портфель пока пустой</b><p class="muted">Настоящие деньги и баланс Steam считаются отдельно. Начните с покупки или укажите, сколько сейчас лежит в Steam.</p>
-    <div class="stack"><button type="button" class="btn primary" data-act="cs-add" data-v="buy">Записать покупку</button><button type="button" class="btn" data-act="cs-add" data-v="topup">Записать пополнение Steam</button><button type="button" class="btn" data-act="cs-balance">Указать баланс Steam</button></div></div>${csImportNote()}</div>`;
+    <div class="stack"><button type="button" class="btn primary" data-act="cs-add" data-v="buy">Записать покупку</button><button type="button" class="btn" data-act="cs-add" data-v="topup">Записать пополнение Steam</button><button type="button" class="btn" data-act="cs-balance">Указать баланс Steam</button><button type="button" class="btn link" data-act="cs-file">Загрузить сделки из файла</button></div></div>${csImportNote()}</div>`;
   const text = csSum(p.total), share = p.base > 0 ? Math.round(p.net / p.base * 1000) / 1000 : null;
   const purse = `<div class="cs-purse">
       <button type="button" class="mbtn real" data-act="cs-view" data-v="stats"><span><i>${ico('banknote', 17)}</i>Реальные</span>
@@ -205,8 +219,11 @@ function csItems(p) {
   const fresh = !at.length ? 'пока по ценам покупки' : at[0] === at[at.length - 1] ? `цены от ${dayWord(D(at[0]))}`.replace('от сегодня', 'за сегодня').replace('от вчера', 'за вчера') : `цены с ${D(at[0]).getDate()} ${MONTHS_GEN[mIdx(at[0])]}`;
   return `<div class="panel-head cs-gap"><div class="heading"><h2>${NF0.format(count)} шт</h2><span>${fresh}${at.length && stale ? `, без цены ${stale}` : ''}</span></div>
       <button type="button" class="btn link" data-act="cs-sort">${S.csSort === 'rate' ? 'По росту' : 'По стоимости'}</button></div>
-    ${rows.map(csItemRow).join('')}${csSold(p)}`;
+    ${csMore(rows, 'items', csItemRow)}${csSold(p)}`;
 }
+// Длинные списки рисуются частями, иначе сотни картинок тормозят телефон.
+const CS_PAGE = 40;
+const csMore = (rows, key, draw) => { const n = S.csAll === key ? rows.length : CS_PAGE; return rows.slice(0, n).map(draw).join('') + (rows.length > n ? `<button type="button" class="btn cs-all" data-act="cs-all" data-v="${key}">Показать все: ${rows.length}</button>` : ''); };
 function csItemRow(x) {
   const { name, wear } = csName(x.item);
   return `<button type="button" class="item" data-act="cs-item" data-id="${esc(x.item.id)}">${csTile(x.item)}
@@ -285,7 +302,9 @@ function csMix(p) {
     g.value += x.value; g.cost += x.cost; g.tones.set(csColor(x.item), (g.tones.get(csColor(x.item)) || 0) + x.value); by.set(key, g);
   }
   const free = S.cs.rate * p.steam; if (free > 0) by.set('Баланс Steam', { key: 'Баланс Steam', value: free, cost: 0, steam: true, tones: new Map([['#629CFB', 1]]) });
-  const list = [...by.values()].sort((a, b) => b.value - a.value), all = list.reduce((s, x) => s + x.value, 0) || 1, color = g => [...g.tones].sort((a, b) => b[1] - a[1])[0][0];
+  let list = [...by.values()].sort((a, b) => b.value - a.value); const all = list.reduce((s, x) => s + x.value, 0) || 1;
+  if (list.length > 13) { const rest = list.slice(12), add = k => rest.reduce((s, x) => s + x[k], 0); list = list.slice(0, 12).concat({ key: `Остальные: ${rest.length}`, value: add('value'), cost: add('cost'), item: { type: 10 }, tones: new Map([['#939CAF', 1]]) }); }
+  const color = g => [...g.tones].sort((a, b) => b[1] - a[1])[0][0];
   const title = k => k.replace(/^The /, '').replace(/ Collection$/, '');
   return `<section class="breakdown cs-gap"><h2>Из чего состоит</h2>${csSeg('cs-mix', S.csMix, [['type', 'По типу'], ['set', 'По коллекции']], 'Как разбить')}
     <div class="cs-stack" aria-hidden="true">${list.map(g => `<i style="flex-grow:${(g.value / all).toFixed(4)};--tone:${color(g)}"></i>`).join('')}</div>
@@ -312,7 +331,12 @@ function csTimeline(list) {
   const days = new Map(); csOrder(list).reverse().forEach(d => days.set(d.date, (days.get(d.date) || []).concat(d)));
   return `<div class="timeline cs-deals">${[...days].map(([date, l]) => `<section class="day"><div class="day-head"><h2>${dayLabel(date)}</h2></div>${l.map(csDealRow).join('')}</section>`).join('')}</div>`;
 }
-const csDeals = () => csImportNote() + csTimeline(S.cs.deals);
+const csDeals = () => {
+  const list = csOrder(S.cs.deals).reverse(), cut = S.csAll === 'deals' ? list : list.slice(0, CS_PAGE);
+  return `${csImportNote()}<div class="cs-files">${S.cs.files.map(f => { const n = S.cs.deals.filter(d => d.src === f.id).length; return `<button type="button" class="item" data-act="cs-batch" data-id="${esc(f.id)}"><span class="chip neutral">${ico('list')}</span><span class="what"><b>${esc(f.name)}</b><span>${n} ${plural(n, 'сделка', 'сделки', 'сделок')}, загружено ${dayWord(D(f.at))}</span></span>${ico('chevron-right', 16, 1.8)}</button>`; }).join('')}
+    <button type="button" class="btn cs-all" data-act="cs-file">Загрузить сделки из файла</button></div>
+    ${csTimeline(cut)}${cut.length < list.length ? `<button type="button" class="btn cs-all" data-act="cs-all" data-v="deals">Показать все: ${list.length}</button>` : ''}`;
+};
 
 // ---------- справочник предметов
 const csBook = { items: null, sets: [], stickers: null, wait: null };
@@ -364,17 +388,19 @@ function csHits() {
 }
 
 // ---------- форма сделки
+const CS_PAY = [['steam', 'Баланс Steam', 'gamepad-2', '#629CFB'], ['real', 'Реальные деньги', 'banknote', '#37CE99']];
+const csSame = list => (list.every(d => d.pay === list[0]?.pay) ? list[0]?.pay : null);
 const realAccounts = () => S.meta.accounts.filter(a => a.id !== CS_ID);
 function csSheet(kind = 'buy', { deal, item } = {}) {
   const wallets = realAccounts(), base = wallets.find(a => a.id === S.meta.lastAcc) || wallets[0];
   const it = deal ? deal.item : item;
   S.form = { cs: true, id: deal?.id || null, created: deal?.created, link: deal?.link || null, type: deal?.kind || kind, q: '', item: it || null, pick: null, wear: '', extra: '',
-    qty: deal?.qty ? String(deal.qty) : '1', price: deal?.item ? amountText(deal.price) : '', pay: deal?.pay || S.csPay || 'steam', fee: false,
+    qty: deal?.qty ? String(deal.qty) : '1', price: deal?.item ? amountText(deal.price) : '', pay: deal?.pay || S.csPay || 'steam', fee: false, past: !!deal?.past, src: deal?.src, key: deal?.key,
     acc: deal ? deal.acc || '' : base ? base.id : '', real: deal && !deal.item ? amountText(deal.real || 0) : '', steam: deal && !deal.item ? amountText(deal.steam || 0) : '', date: deal?.date || today(), note: deal?.note || '' };
   if (!deal && kind === 'sell' && !it) { const held = csHeld(); if (held.length === 1) S.form.item = held[0].item.id; }
   loadItems(); csDraw(true);
 }
-function csRead() { const f = $('#csForm'), F = S.form; if (!f) return; for (const k of ['q', 'qty', 'price', 'real', 'steam', 'date', 'note']) if (f[k]) F[k] = f[k].value; if (f.fee) F.fee = f.fee.checked; }
+function csRead() { const f = $('#csForm'), F = S.form; if (!f) return; for (const k of ['q', 'qty', 'price', 'real', 'steam', 'date', 'note']) if (f[k]) F[k] = f[k].value; if (f.fee) F.fee = f.fee.checked; if (f.past) F.past = f.past.checked; }
 function csFull(F) {
   if (!F.pick) return null;
   let name = F.pick.name; if (F.extra === 'st') name = name.startsWith('★') ? '★ StatTrak™' + name.slice(1) : 'StatTrak™ ' + name; if (F.extra === 'sv') name = 'Souvenir ' + name;
@@ -404,11 +430,11 @@ function csDraw(first) {
       const extras = row && row[6] ? [['', 'Обычный']].concat(row[6] & 1 ? [['st', 'StatTrak™']] : [], row[6] & 2 ? [['sv', 'Souvenir']] : []) : [];
       const have = !buy && held.find(x => x.item.id === F.item);
       body = card + (wears.length ? csChips('Износ', 'cs-wear', F.wear, wears) : '') + (extras.length > 1 ? csChips('Вариант', 'cs-extra', F.extra, extras) : '')
-        + csChips(buy ? 'Чем заплачено' : 'Куда пришли деньги', 'cs-pay', F.pay, [['steam', 'Баланс Steam', 'gamepad-2', '#629CFB'], ['real', 'Реальные деньги', 'banknote', '#37CE99']])
+        + csChips(buy ? 'Чем заплачено' : 'Куда пришли деньги', 'cs-pay', F.pay, CS_PAY)
         + `<div class="cs-pair"><label class="field"><span>${buy ? 'Цена за штуку' : 'Получено за штуку'}, ${F.pay === 'steam' ? csCur() : m}</span><input name="price" inputmode="decimal" value="${esc(F.price)}" placeholder="0" autocomplete="off"></label>
         <label class="field"><span>Сколько${have ? ` из ${NF0.format(have.qty)}` : ''}</span><input name="qty" inputmode="numeric" value="${esc(F.qty)}" autocomplete="off"></label></div>
         ${!buy && F.pay === 'steam' ? `<label class="switch"><span>Вычесть комиссию Steam<small>Если вписана цена, которую платит покупатель.</small></span><input type="checkbox" name="fee" ${F.fee ? 'checked' : ''}></label>` : ''}
-        <p class="cs-sumline" id="csSumLine"></p>${F.pay === 'real' ? csWallets(buy ? 'Списать с' : 'Зачислить на', F.acc) : ''}`;
+        <p class="cs-sumline" id="csSumLine"></p>${F.pay === 'steam' ? `<label class="switch"><span>Не менять баланс Steam<small>Для давних сделок: сегодняшний баланс останется как есть.</small></span><input type="checkbox" name="past" ${F.past ? 'checked' : ''}></label>` : ''}${F.pay === 'real' ? csWallets(buy ? 'Списать с' : 'Зачислить на', F.acc) : ''}`;
     }
   } else {
     const top = F.type === 'topup', real = `<label class="field"><span>${top ? 'Заплачено' : 'Пришло на руки'}, ${m}</span><input name="real" inputmode="decimal" value="${esc(F.real)}" placeholder="0" autocomplete="off"></label>`;
@@ -472,7 +498,10 @@ async function csSubmit() {
     }
     Object.assign(d, { item: id, qty, price: F.fee && F.type === 'sell' && F.pay === 'steam' ? Math.floor(price / STEAM_FEE) : price, pay: F.pay });
     if (F.pay === 'steam') d.acc = null;
-    S.csPay = F.pay;
+    if (F.pay === 'steam' ? F.past : !d.acc) d.past = true;
+    // Сделка из файла помнит свою строку: повторная загрузка её не удвоит, даже после правки.
+    if (F.src) Object.assign(d, { src: F.src, key: F.key, fixed: true });
+    if (!F.id) S.csPay = F.pay;
   } else {
     const real = csAmount(F.real), steam = csAmount(F.steam);
     if (isNaN(real) || (!real && F.type === 'cashout')) return err(F.type === 'topup' ? 'Введите, сколько заплачено.' : 'Введите, сколько пришло на руки.');
@@ -514,6 +543,7 @@ function csItemSheet(id) {
     ${x ? `<form id="csPriceOne" novalidate><div class="cs-now"><label class="field"><span>Цена сегодня</span><input name="p" inputmode="decimal" placeholder="${esc(amountText(Math.round(x.price / (S.form.u === 's' ? S.cs.rate : 1))))}" autocomplete="off"></label>
       <div class="seg" role="group" aria-label="Где цена">${[['s', 'Steam'], ['r', 'Реальная']].map(([v, n]) => `<button type="button" data-act="cs-u" data-v="${v}" aria-pressed="${S.form.u === v}">${n}</button>`).join('')}</div><button type="submit" class="btn">Вписать</button></div></form>
     <div class="actions pair"><button type="button" class="btn" data-act="cs-more" data-id="${esc(id)}">Докупить</button><button type="button" class="btn primary" data-act="cs-sell" data-id="${esc(id)}">Продать</button></div>` : ''}
+    ${S.cs.deals.filter(d => d.item === id && d.kind === 'buy' && d.past).length > 1 ? csChips('Все давние покупки оплачены', 'cs-payall', csSame(S.cs.deals.filter(d => d.item === id && d.kind === 'buy' && d.past)), CS_PAY) : ''}
     ${csTimeline(S.cs.deals.filter(d => d.item === id))}</div>`);
 }
 
@@ -524,7 +554,7 @@ function csPriceSheet() {
   S.form = { cs: true, u: S.csPriceUnit || 's' };
   openSheet(`${sheetHead('Обновить цены')}<form id="csPrices" novalidate>
     <div class="seg" role="group" aria-label="Какие цены">${[['s', 'Цены Steam'], ['r', 'Реальные цены']].map(([v, n]) => `<button type="button" data-act="cs-u" data-v="${v}" aria-pressed="${S.form.u === v}">${n}</button>`).join('')}</div>
-    <p class="muted cs-tip">Стрелка открывает предмет на площадке Steam. Пустые строки не изменятся.</p>
+    <p class="muted cs-tip">Стрелка открывает предмет на площадке Steam. Пустые строки не изменятся. Если цены есть в файле, <button type="button" class="inline" data-act="cs-file">загрузите его</button>.</p>
     <div class="cs-pricelist">${rows.map(x => { const { name, wear } = csName(x.item); return `<div class="item">${csTile(x.item)}<span class="what"><b>${esc(name)}</b><span>${[wear, `было <span data-real="${x.price}">${csWas(x.price)}</span>`].filter(Boolean).join(', ')}</span></span>
       <input name="p-${esc(x.item.id)}" data-id="${esc(x.item.id)}" inputmode="decimal" autocomplete="off" enterkeyhint="next" aria-label="Цена: ${esc(x.item.name)}" placeholder="цена">
       ${x.item.type === 10 ? '' : `<a class="icon" href="${esc(csMarket(x.item))}" target="_blank" rel="noopener noreferrer" aria-label="Открыть на площадке Steam">${ico('external-link', 18)}</a>`}</div>`; }).join('')}</div>
@@ -572,12 +602,12 @@ function csOldSheet() {
 }
 
 // ---------- события вкладки
-async function csAct(act, v, id) {
+async function csAct(act, v, id, b) {
   const F = S.form;
   switch (act) {
     case 'cs-tab': S.tab = 'cs'; render(); scroller.scrollTop = 0; break;
     case 'cs-unit': if (S.cs.unit === v) break; S.cs = { ...S.cs, unit: v }; await db.put('meta', S.cs, 'cs'); render(); csFlip(); break;
-    case 'cs-view': { S.csView = v; const y = scroller.scrollTop; render(); scroller.scrollTop = y; break; }
+    case 'cs-view': { S.csView = v; S.csAll = ''; const y = scroller.scrollTop; render(); scroller.scrollTop = y; break; }
     case 'cs-span': case 'cs-mix': case 'cs-sort': { if (act === 'cs-span') S.csSpan = v; else if (act === 'cs-mix') S.csMix = v; else S.csSort = S.csSort === 'rate' ? 'value' : 'rate'; const y = scroller.scrollTop; render(); scroller.scrollTop = y; break; }
     case 'cs-add': csSheet(v || 'buy'); break;
     case 'cs-more': csSheet('buy', { item: id }); break;
@@ -604,11 +634,19 @@ async function csAct(act, v, id) {
     case 'cs-old': csOldSheet(); break;
     case 'cs-skip': S.cs = { ...S.cs, skipOld: true }; await db.put('meta', S.cs, 'cs'); closeSheet(); render(); break;
     case 'cs-csv': csCsv(); break;
+    case 'cs-all': { S.csAll = v; const y = scroller.scrollTop; render(); scroller.scrollTop = y; break; }
+    case 'cs-file': $('#csFile').click(); break;
+    case 'cs-ip': F.imp[id || b.dataset.k] = v; csImportSheet(); break;
+    case 'cs-batch': csBatchSheet(id); break;
+    case 'cs-bpay': await csRepay(d => d.src === F.src && d.kind === b.dataset.k && !d.fixed, v); csBatchSheet(F.src); break;
+    case 'cs-bdel': csBatchDelete(F.src); break;
+    case 'cs-payall': { const it = F.item; await csRepay(d => d.item === it && d.kind === 'buy' && d.past, v, true); csItemSheet(it); break; }
   }
 }
 async function csForm(f) {
   const err = m => { const e = $('#csErr'); if (e) e.textContent = m; };
   if (f.id === 'csForm') return csSubmit();
+  if (f.id === 'csImport') return csImportSave();
   if (f.id === 'csPriceOne') {
     const p = csAmount(f.p.value); if (isNaN(p)) { f.p.focus(); return; }
     const id = S.form.item; await csSavePrices([{ id, p }]); render(); csItemSheet(id); return;
@@ -663,4 +701,156 @@ function csCsv() {
     return [d.date, CS_DEALS[d.kind], q(d.item ? csItem(d.item).name : ''), d.qty || '', d.item ? n(d.price) : '', n(real), n(steam), q(d.acc ? acc(d.acc).name : ''), q(d.note || '')].join(';');
   }));
   download(`finance-cs-${today()}.csv`, '\ufeff' + lines.join('\r\n'), 'text/csv');
+}
+
+// ---------- загрузка сделок из файла CSV
+// Файл читается прямо на устройстве. Одинаковые строки в нём считаются разными сделками, а при повторной
+// загрузке добавляется только то, чего ещё нет: сравнивается, сколько таких строк в файле и сколько уже записано.
+const CSV_COLS = { name: ['name', 'item', 'item name', 'market hash name'], type: ['type'], qty: ['quantity', 'qty'], unit: ['unit price', 'price'], fee: ['fee amount'], date: ['date'],
+  note: ['note', 'notes'], float: ['float value'], cur: ['currency'], now: ['current market price'] };
+const CSV_CUR = { RUB: '₽', USD: '$', EUR: '€', KZT: '₸', BYN: 'Br' };
+function csvRows(text) {
+  text = text.replace(/^\ufeff/, '');
+  const head = text.slice(0, (text + '\n').indexOf('\n')), sep = [',', ';', '\t'].sort((a, b) => head.split(b).length - head.split(a).length)[0];
+  const rows = []; let row = [], cell = '', quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (quoted) { if (c !== '"') cell += c; else if (text[i + 1] === '"') { cell += '"'; i++; } else quoted = false; }
+    else if (c === '"') quoted = true;
+    else if (c === sep) { row.push(cell); cell = ''; }
+    else if (c === '\n' || c === '\r') { if (c === '\r' && text[i + 1] === '\n') i++; row.push(cell); rows.push(row); row = []; cell = ''; }
+    else cell += c;
+  }
+  if (cell || row.length) { row.push(cell); rows.push(row); }
+  return rows.filter(r => r.some(x => x.trim()));
+}
+const csvNum = s => { const t = String(s ?? '').replace(/[\s\u00a0\u202f]/g, '').replace(',', '.'); return t === '' || !isFinite(+t) ? NaN : +t; };
+const csvText = s => { const t = String(s ?? '').trim(); return /^(n\/?a|null|-)$/i.test(t) ? '' : t; };
+function csvDate(s) {
+  const t = csvText(s), a = t.match(/^(\d{4})-(\d\d)-(\d\d)/), b = t.match(/^(\d\d)\.(\d\d)\.(\d{4})/), d = a ? a[0] : b ? `${b[3]}-${b[2]}-${b[1]}` : '';
+  return d && iso(D(d)) === d ? d : '';
+}
+function csParse(text) {
+  const all = csvRows(text), head = (all[0] || []).map(x => x.trim().toLowerCase()), at = {};
+  for (const [k, names] of Object.entries(CSV_COLS)) at[k] = head.findIndex(h => names.includes(h));
+  if (['name', 'type', 'qty', 'unit', 'date'].some(k => at[k] < 0)) return null;
+  const rows = [], bad = [], get = (r, k) => (at[k] < 0 ? '' : r[at[k]]);
+  all.slice(1).forEach((r, i) => {
+    const line = i + 2, name = csvText(get(r, 'name')), type = csvText(get(r, 'type')).toLowerCase(), qty = csvNum(get(r, 'qty')), unit = csvNum(get(r, 'unit')), date = csvDate(get(r, 'date')), cur = csvText(get(r, 'cur')).toUpperCase();
+    const kind = /^(buy|покупка)$/.test(type) ? 'buy' : /^(sell|продажа)$/.test(type) ? 'sell' : '';
+    const why = !name ? 'нет названия' : !kind ? 'непонятно, покупка это или продажа' : !(Number.isInteger(qty) && qty > 0) ? 'не читается количество' : !(unit >= 0) ? 'не читается цена' : !date ? 'не читается дата' : date > today() ? 'дата ещё не наступила'
+      : cur && (CSV_CUR[cur] || cur) !== S.meta.currency ? `валюта ${cur}, а в приложении ${S.meta.currency}` : '';
+    if (why) { bad.push({ line, name, why }); return; }
+    const float = csvNum(get(r, 'float')), fee = csvNum(get(r, 'fee')) || 0, now = csvNum(get(r, 'now'));
+    rows.push({ line, name, kind, qty, unit, fee, date, note: [csvText(get(r, 'note')), float > 0 ? `флоат ${String(+float.toFixed(6)).replace('.', ',')}` : ''].filter(Boolean).join(', ').slice(0, 120), now: now >= 0 ? now : null });
+  });
+  // Некоторые программы пишут цену сделки в копейках, а рыночную цену в рублях. Видно по тому, во сколько раз они расходятся.
+  const ratio = rows.filter(r => r.unit > 0 && r.now > 0).map(r => r.unit / r.now).sort((a, b) => a - b), mid = ratio[ratio.length >> 1];
+  return { rows, bad, split: mid > 20 && rows.every(r => Number.isInteger(r.unit)) };
+}
+// Названия в файле такие же, как на площадке Steam. Износ, StatTrak и Souvenir в справочнике отдельно.
+function csLookup() {
+  const by = new Map(); for (const x of (csBook.items || []).concat(csBook.stickers || [])) if (!by.has(x.row[0])) by.set(x.row[0], x.row);
+  const kinds = [['Sticker |', 9], ['Charm |', 5], ['Patch |', 6], ['Music Kit', 7]];
+  return name => {
+    const base = name.replace(/ \((Factory New|Minimal Wear|Field-Tested|Well-Worn|Battle-Scarred)\)$/, ''), row = by.get(name) || by.get(base) || by.get(base.replace(/^★ StatTrak™ /, '★ ').replace(/^(StatTrak™|Souvenir) /, ''));
+    if (row) return { ...rowItem(row), name };
+    const guess = kinds.find(([k]) => name.includes(k));
+    return { name, type: guess ? guess[1] : 10, tone: CS_TONES[3], img: '', set: '', lost: true };
+  };
+}
+async function csImportFile(file) {
+  let data; try { data = csParse(await file.text()); } catch { data = null; }
+  if (!data || !data.rows.length) { toast(data ? 'В файле нет сделок, которые можно прочитать.' : 'Не похоже на список сделок: нужны столбцы Name, Type, Quantity, Unit Price и Date.'); return; }
+  toast('Читаю файл');
+  await Promise.all([loadItems(), data.rows.some(r => /^Sticker \|/.test(r.name)) ? loadStickers() : null]);
+  if (!csBook.items) { toast('Не загрузился список предметов. Попробуйте ещё раз с интернетом.'); return; }
+  S.form = { cs: true, data, file: file.name.replace(/\.csv$/i, '').slice(0, 60) || 'Файл', imp: { buy: 'real', sell: 'real', now: data.rows.some(r => r.now !== null) ? '' : 'no', cents: data.split ? 'k' : 'r' } };
+  $('#toast').hidden = true; csImportSheet();
+}
+// Что получится, если загрузить: новые сделки, предметы и цены. Ничего не сохраняет.
+function csPlan({ data, imp, file }) {
+  const find = csLookup(), day = today(), src = uid(), k100 = imp.cents === 'k' ? 1 : 100;
+  const items = S.cs.items.map(x => ({ ...x })), byName = new Map(items.map(x => [x.name.toLowerCase(), x])), lost = new Set();
+  const have = new Map(), bump = (m, k) => m.set(k, (m.get(k) || 0) + 1);
+  const sign = (name, kind, qty, price, date) => [name.toLowerCase(), kind, qty, price, date].join('|');
+  for (const d of S.cs.deals) if (d.item) bump(have, d.key || sign(csItem(d.item).name, d.kind, d.qty, d.price, d.date));
+  const deals = []; let seen = 0;
+  data.rows.forEach((r, i) => {
+    let item = byName.get(r.name.toLowerCase());
+    if (!item) { const { lost: no, ...x } = find(r.name); item = { id: uid(), ...x, prices: [] }; items.push(item); byName.set(r.name.toLowerCase(), item); if (no) lost.add(r.name); }
+    const gross = Math.round(r.unit * k100), fee = Math.round(r.fee * k100), price = Math.max(0, fee ? Math.round((gross * r.qty + (r.kind === 'buy' ? fee : -fee)) / r.qty) : gross), key = sign(r.name, r.kind, r.qty, price, r.date);
+    if (r.now !== null && /^[sr]$/.test(imp.now)) item.fresh = Math.round(r.now * (data.split ? 100 : k100));
+    if (have.get(key)) { have.set(key, have.get(key) - 1); seen++; return; }
+    // Пометка в самой строке важнее общего выбора.
+    const said = /реал/i.test(r.note) ? 'real' : /стим|steam/i.test(r.note) ? 'steam' : '';
+    deals.push({ id: uid(), kind: r.kind, date: r.date, created: Date.now() - 1e6 + i + (r.kind === 'sell' ? 5e5 : 0), item: item.id, qty: r.qty, price, pay: said || imp[r.kind], acc: null, past: true, src, key, note: r.note, ...(said ? { fixed: true } : {}) });
+  });
+  // Продажа записана раньше, чем набралось столько штук: переносим её на ближайший день, когда хватает.
+  const moved = [], short = [];
+  for (let n = 0; n <= deals.length; n++) {
+    const bad = csCalc(undefined, csOrder(S.cs.deals.concat(deals))).short; if (!bad) break;
+    const mine = deals.find(d => d.id === bad.id) || deals.filter(d => d.item === bad.item && d.kind === 'sell').pop(); if (!mine) { short.push(bad); break; }
+    const next = csOrder(S.cs.deals.concat(deals)).find(d => d.item === mine.item && d.kind === 'buy' && d.date > mine.date);
+    if (next) { if (!mine.was) { mine.was = mine.date; moved.push(mine); } mine.date = next.date; } else { deals.splice(deals.indexOf(mine), 1); const m = moved.indexOf(mine); if (m >= 0) moved.splice(m, 1); short.push(mine); }
+  }
+  for (const d of moved) { d.note = [d.note, `в файле ${D(d.was).getDate()} ${MONTHS_GEN[mIdx(d.was)]}`].filter(Boolean).join(', '); delete d.was; }
+  let prices = 0;
+  for (const x of items) if (x.fresh !== undefined) { x.prices = x.prices.filter(p => p.d !== day).concat({ d: day, p: x.fresh, u: imp.now }); delete x.fresh; prices++; }
+  const used = new Set(S.cs.deals.concat(deals).map(d => d.item));
+  const next = { ...S.cs, items: items.filter(x => used.has(x.id)), deals: S.cs.deals.concat(deals), files: deals.length ? S.cs.files.concat({ id: src, name: file, at: day }) : S.cs.files };
+  return { next, deals, seen, moved, short, lost: [...lost], prices, items, k100 };
+}
+function csImportSheet() {
+  const F = S.form, { data, imp } = F, p = csPlan(F), sum = kind => p.deals.reduce((s, d) => s + (d.kind === kind ? d.price * d.qty : 0), 0), count = kind => p.deals.filter(d => d.kind === kind).length;
+  const n = p.deals.length, sells = count('sell'), dates = p.deals.map(d => d.date).sort(), long = d => `${MONTHS_SHORT[mIdx(d)]} ${d.slice(0, 4)}`, said = p.deals.filter(d => d.fixed),
+    [from, to] = [dates[0], dates[dates.length - 1]].map(d => (d ? long(d) : '')), span = from === to ? to : from.slice(-4) === to.slice(-4) ? `${from.slice(0, -5)} – ${to}` : `${from} – ${to}`;
+  const top = p.deals.slice().sort((a, b) => b.price - a.price)[0], name = id => p.next.items.find(x => x.id === id)?.name || '';
+  const pick = (k, label, list) => csChips(label, 'cs-ip', imp[k], list).replaceAll('data-act="cs-ip"', `data-act="cs-ip" data-k="${k}"`);
+  const facts = n ? [['Покупки', `${count('buy')} на ${money(whole(sum('buy')))}`], ['Продажи', sells ? `${sells} на ${money(whole(sum('sell')))}` : 'нет'], ['Предметов', new Set(p.deals.map(d => d.item)).size], ['Даты', span]] : [];
+  if (imp.now) { const old = S.cs; S.cs = p.next; const q = csCount(); S.cs = old; facts.push(['Останется', `${NF0.format(q.rows.reduce((s, x) => s + x.qty, 0))} шт`], ['Стоят на руки', money(whole(q.held))]); }
+  const notes = [said.length ? `По пометкам в файле: ${[['steam', 'за Steam'], ['real', 'за реальные']].map(([k, t]) => [said.filter(d => d.pay === k).length, t]).filter(([c]) => c).map(([c, t]) => `${t} ${c}`).join(', ')}. Сами пометки останутся в комментариях.` : '', p.seen ? `Уже записаны и второй раз не добавятся: ${p.seen}.` : '',
+    ...p.moved.map(d => `Продажа «${name(d.item)}» стоит раньше, чем набралось ${d.qty} шт. Запишу её на ${D(d.date).getDate()} ${MONTHS_GEN[mIdx(d.date)]}.`),
+    ...p.short.map(d => `Не войдёт продажа «${csItem(d.item).name === 'Предмет удалён' ? p.items.find(x => x.id === d.item)?.name || '' : csItem(d.item).name}»: в покупках нет столько штук.`),
+    data.bad.length ? `Не прочитались строки: ${data.bad.slice(0, 5).map(b => `${b.line} (${b.why})`).join(', ')}${data.bad.length > 5 ? ` и ещё ${data.bad.length - 5}` : ''}.` : '',
+    p.lost.length ? `Без картинки, нет в списке предметов: ${p.lost.slice(0, 4).join(', ')}${p.lost.length > 4 ? ` и ещё ${p.lost.length - 4}` : ''}.` : ''].filter(Boolean);
+  const has = data.rows.some(r => r.now !== null), y = sheet.scrollTop;
+  openSheet(`${sheetHead(n ? `${n} ${plural(n, 'новая сделка', 'новые сделки', 'новых сделок')}` : 'Новых сделок нет')}<form id="csImport" novalidate>
+    ${facts.length ? `<dl class="cs-facts cs-found">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>` : ''}
+    ${data.split || !n ? '' : pick('cents', `Цены в файле. Так «${esc(name(top.item))}» стоит ${money(top.price)}`, [['r', 'В рублях'], ['k', 'В копейках']])}
+    ${n && count('buy') ? pick('buy', 'Чем оплачены покупки', CS_PAY) : ''}${sells ? pick('sell', 'Куда пришли деньги с продаж', CS_PAY) : ''}
+    ${has ? pick('now', 'Что за текущие цены в файле', [['s', 'Цены Steam', 'gamepad-2', '#629CFB'], ['r', 'Реальные цены', 'banknote', '#37CE99'], ['no', 'Не брать']]) : ''}
+    ${notes.map(t => `<p class="muted cs-tip">${esc(t)}</p>`).join('')}
+    ${n ? '<p class="muted cs-tip">Кошельки и баланс Steam не изменятся: это прошлые сделки. Чем оплачено, можно поправить потом, сразу у всех или у одного предмета.</p>' : ''}
+    <p class="err" id="csErr" role="alert"></p><div class="actions"><button type="submit" class="btn primary" ${n || imp.now !== 'no' ? '' : 'disabled'}>${n ? 'Загрузить' : 'Обновить цены'}</button></div></form>`);
+  sheet.scrollTop = y;
+}
+async function csImportSave() {
+  const F = S.form; if (!F.imp.now) { $('#csErr').textContent = 'Выберите, что за цены в файле: от этого зависит, сколько стоит портфель.'; return; }
+  const p = csPlan(F); if (F.busy) return; F.busy = true;
+  csAccount();
+  try { await csCommit(p.next); } catch (e) { F.busy = false; $('#csErr').textContent = 'Не удалось сохранить: ' + (e?.message || 'ошибка хранилища') + '.'; return; }
+  if (!S.persisted && navigator.storage && navigator.storage.persist) navigator.storage.persist().then(x => { S.persisted = x; }).catch(() => {});
+  closeSheet(); S.csView = 'items'; reelSpun = false; render(); scroller.scrollTop = 0;
+  toast(p.deals.length ? `Загружено сделок: ${p.deals.length}` : `Обновлено цен: ${p.prices}`);
+}
+// Чем оплачено, можно поменять сразу у всей загрузки или у всех давних покупок предмета.
+async function csRepay(match, pay, fixed) {
+  await csCommit({ ...S.cs, deals: S.cs.deals.map(d => (match(d) ? { ...d, pay, ...(fixed ? { fixed: true } : {}) } : d)) }); render();
+}
+function csBatchSheet(id) {
+  const f = S.cs.files.find(x => x.id === id), list = S.cs.deals.filter(d => d.src === id); if (!f) return closeSheet();
+  S.form = { cs: true, src: id };
+  const free = kind => list.filter(d => d.kind === kind && !d.fixed), own = list.filter(d => d.fixed).length;
+  const pick = (kind, label) => (free(kind).length ? csChips(`${label}, ${free(kind).length}`, 'cs-bpay', csSame(free(kind)), CS_PAY).replaceAll('data-act="cs-bpay"', `data-act="cs-bpay" data-k="${kind}"`) : '');
+  openSheet(`${sheetHead(esc(f.name))}<p class="muted cs-tip">${list.length} ${plural(list.length, 'сделка', 'сделки', 'сделок')}, загружено ${dayWord(D(f.at))}.</p>
+    ${pick('buy', 'Чем оплачены покупки')}${pick('sell', 'Куда пришли деньги с продаж')}
+    ${own ? `<p class="muted cs-tip">Ещё ${own} ${plural(own, 'сделка отмечена', 'сделки отмечены', 'сделок отмечены')} отдельно, их это не меняет.</p>` : ''}
+    <p class="err" id="csErr" role="alert"></p><div class="actions"><button type="button" class="btn danger" data-act="cs-bdel">Убрать всю загрузку</button></div>`);
+}
+async function csBatchDelete(id) {
+  const old = S.cs, deals = old.deals.filter(d => d.src !== id), short = csCalc(undefined, csOrder(deals)).short;
+  if (short) { $('#csErr').textContent = 'Сначала удалите продажи, которые вы записали позже: без этих покупок они не сойдутся.'; return; }
+  const used = new Set(deals.map(d => d.item)); await csCommit({ ...old, deals, items: old.items.filter(x => used.has(x.id)), files: old.files.filter(f => f.id !== id) });
+  closeSheet(); render(); toast('Загрузка убрана', 'Вернуть', async () => { await csCommit(old); render(); toast('Загрузка возвращена'); });
 }

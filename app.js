@@ -1367,7 +1367,7 @@ document.addEventListener('click', async e => {
     case 'restore': $('#importFile').click(); break;
     case 'csv': csv(); break;
     case 'wipe': wipe(); break;
-    default: csAct(b.dataset.act, v, id); break;
+    default: csAct(b.dataset.act, v, id, b); break;
     case 'update': if (S.updateReady) S.updateReady.postMessage('skipWaiting'); break;
   }
 });
@@ -1404,6 +1404,7 @@ document.addEventListener('submit', async e => {
   }
 });
 $('#importFile').addEventListener('change', e => { const file = e.target.files[0]; e.target.value = ''; if (file) restore(file); });
+$('#csFile').addEventListener('change', e => { const file = e.target.files[0]; e.target.value = ''; if (file) csImportFile(file); });
 $('#addBtn').innerHTML = ico('plus', 22, 2.4) + 'Добавить'; $('#addBtn').setAttribute('aria-label', 'Добавить');
 
 // ---------- офлайн и обновления
