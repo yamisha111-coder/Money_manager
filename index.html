@@ -27,7 +27,7 @@
   --accent: var(--accent-day, #425DCA); --on-accent: #FFF; --accent-soft: color-mix(in srgb, var(--accent) 12%, var(--paper));
   --positive: #0A8563; --negative: #D25643; --danger: #B83C32; --danger-soft: #FDE8E4;
   --mint: #28BA8D; --blue: #648CFB; --selected: var(--card);
-  --bloom: .47; --haze: .52; --radius: 20px; --nav: 64px;
+  --bloom: .47; --haze: .52; --glint: .25; --radius: 20px; --nav: 64px;
   --gutter: clamp(16px, 5.2vw, 28px);
   --dial-size: clamp(190px, min(82vw, 36svh), 320px);
   --shadow: 0 4px 14px #14285105;
@@ -40,7 +40,7 @@
     --accent: var(--accent-night, #9DB3FF); --on-accent: var(--paper); --accent-soft: color-mix(in srgb, var(--accent) 18%, var(--paper));
     --positive: #5DE0B3; --negative: #FF917E; --danger: #FF917E; --danger-soft: #40292F;
     --mint: #5DE0B3; --blue: #85A7FF; --selected: #2A3348;
-    --bloom: .55; --haze: .64;
+    --bloom: .55; --haze: .64; --glint: .8;
     color-scheme: dark;
   }
 }
@@ -97,8 +97,11 @@ button { cursor: pointer; }
 /* На вторичных экранах полоса уже развёрнута, как после прокрутки главной. */
 .period-strip { position: relative; grid-column: 1 / -1; height: 40px; pointer-events: none; }
 .period-strip .fold-layer {
-  --diameter: var(--dial-size); left: 50%; top: 24px; transform: translate(-50%, -34%);
+  --diameter: var(--dial-size); --span: calc(.94 * var(--dial-size));
+  left: 50%; top: 24px; transform: translate(-50%, -34%);
 }
+.period-strip .unfold { position: absolute; left: 50%; width: calc(var(--span) / .94); transform: translateX(-50%); }
+@media (max-width: 859px) { .period-strip .fold-layer { --span: calc(100vw - 24px); } }
 .period-strip .unfold { stroke-width: 1.5; }
 .period-strip .unfold, .period-strip .unfold .aura { opacity: 1; }
 
@@ -149,16 +152,16 @@ button { cursor: pointer; }
 .flights span {
   position: absolute; left: 50%; top: 50%;
   transform: translate(-50%, -50%) rotate(var(--angle));
-  color: color-mix(in srgb, var(--tone) 60%, var(--ink));
+  color: color-mix(in srgb, var(--tone) 60%, var(--ink)); opacity: var(--clear, 1);
 }
-.flights span.dim { opacity: .22; }
+.flights span.dim { opacity: calc(.22 * var(--clear, 1)); }
 .flights .ic {
   width: calc(clamp(14px, 5.8cqw, 20px) * var(--size, 1)); height: auto;
   transform: translateY(calc(-.9 * var(--reach))) rotate(calc(-1 * var(--angle)));
   opacity: .44;
 }
 .flights.along-line span {
-  left: var(--along); top: calc(34% - 13px);
+  left: calc(50% + (var(--along) - .5) * var(--span)); top: calc(34% - 13px);
   transform: translate(-50%, -50%);
 }
 .flights.along-line .ic { width: calc(clamp(11px, 4.5cqw, 14px) * var(--size, 1)); transform: none; }
@@ -264,7 +267,7 @@ button { cursor: pointer; }
   .app button { transition: transform .16s, background-color .16s; }
   .app button:enabled:active { transform: scale(.975); }
 }
-/* Кольцо разгибается в линию над итогом: рисунок на canvas, ореол линии под ним. */
+/* Кольцо вырастает в горизонт и ложится линией над итогом: рисунок на canvas, ореол под ним. */
 .fold-layer {
   position: absolute; top: 100%; width: var(--diameter); height: var(--diameter);
   pointer-events: none;
