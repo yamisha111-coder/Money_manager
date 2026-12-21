@@ -641,11 +641,10 @@ function measureFold() {
     chart.travel = Math.min(chart.travel, Math.max(1, available));
   }
   // Остановки прокрутки: развёрнутое кольцо и готовая линия. Дальше линии список
-  // листается свободно, потому что третья остановка занимает всё до конца страницы.
+  // листается свободно, потому что вторая остановка занимает всё до конца страницы.
   const end = chart.start + chart.travel;
-  chart.stops[1].style.top = `${chart.start}px`;
-  chart.stops[2].style.height = `${Math.max(0, scroller.scrollHeight - end)}px`;
-  chart.stops[2].style.top = `${end}px`;
+  chart.stops[1].style.height = `${Math.max(0, scroller.scrollHeight - end)}px`;
+  chart.stops[1].style.top = `${end}px`;
   scroller.style.scrollSnapType = '';
 
   chart.radius = RING_RADIUS * chart.size / 2;
@@ -676,7 +675,7 @@ function bindFold() {
     return;
   }
   const main = $('#main'), layer = $('.fold-layer');
-  main.insertAdjacentHTML('beforeend', '<i class="fold-stop"></i>'.repeat(3));
+  main.insertAdjacentHTML('beforeend', '<i class="fold-stop"></i>'.repeat(2));
   chartMotion = {
     links: [], manual: [], main, header, layer, stops: [...main.querySelectorAll('.fold-stop')],
     area: $('.chart-area'), orb: $('.orb'), center: $('.orb .center'), svg: $('.unfold', layer),
