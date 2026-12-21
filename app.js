@@ -150,15 +150,15 @@ const db = {
   get(store, key) { return this.run(store, 'readonly', s => s.get(key)); },
   put(store, val, key) { return this.run(store, 'readwrite', s => (key === undefined ? s.put(val) : s.put(val, key))); },
   del(store, key) { return this.run(store, 'readwrite', s => s.delete(key)); },
-  replaceAll(tx, meta) {
+  replaceAll(tx, meta, cs) {
     return new Promise((res, rej) => {
       const t = this.h.transaction(['tx', 'meta'], 'readwrite'); const s = t.objectStore('tx');
-      s.clear(); tx.forEach(x => s.put(x)); t.objectStore('meta').put(meta, 'meta');
+      s.clear(); tx.forEach(x => s.put(x)); const m = t.objectStore('meta'); m.put(meta, 'meta'); m.put(cs, 'cs');
       t.oncomplete = res; t.onerror = () => rej(t.error); t.onabort = () => rej(t.error);
     });
   },
 };
-const S = { focus: null, focusKey: '', ring: null, tx: [], meta: null, period: { kind: 'month', anchor: '' }, tab: 'home', anType: 'expense', form: null, persisted: false, updateReady: null };
+const S = { cs: null, csView: 'items', csSpan: '0', csMix: 'type', csSort: 'value', focus: null, focusKey: '', ring: null, tx: [], meta: null, period: { kind: 'month', anchor: '' }, tab: 'home', anType: 'expense', form: null, persisted: false, updateReady: null };
 const saveMeta = () => db.put('meta', S.meta, 'meta');
 
 // ---------- выборки
@@ -167,13 +167,14 @@ const acc = id => S.meta.accounts.find(a => a.id === id) || { id, name: 'Кош�
 const inR = (list, r) => (r ? list.filter(t => t.date >= r[0] && t.date <= r[1]) : []);
 const sum = (list, type) => list.reduce((a, t) => a + (t.type === type ? t.amount : 0), 0);
 const byCat = (list, type) => { const map = new Map(); list.forEach(t => { if (t.type === type) map.set(t.cat, (map.get(t.cat) || 0) + t.amount); }); return [...map].sort((a, b) => b[1] - a[1]); };
-const balance = a => S.tx.reduce((s, t) => {
+// Кошелёк «Кс» стоит столько, сколько сейчас стоит портфель в настоящих деньгах.
+const balance = a => (a.id === CS_ID ? csValue() : S.tx.reduce((s, t) => {
   if (t.type === 'income' && t.acc === a.id) return s + t.amount;
   if (t.type === 'expense' && t.acc === a.id) return s - t.amount;
   if (t.type === 'transfer') return s - (t.acc === a.id ? t.amount : 0) + (t.to === a.id ? t.amount : 0);
   if (t.type === 'adjust' && t.acc === a.id) return s + t.amount * (t.sign < 0 ? -1 : 1);
   return s;
-}, a.start || 0);
+}, a.start || 0));
 const totalBalance = () => S.meta.accounts.filter(a => a.inTotal !== false).reduce((s, a) => s + balance(a), 0);
 // Сколько раз категорией пользовались за последние 120 дней: частые идут первыми в форме.
 function usage(type) {
@@ -192,19 +193,20 @@ function render() {
   document.documentElement.classList.toggle('home', S.tab === 'home');
   const key = S.tab + S.period.kind + S.period.anchor;
   if (key !== S.focusKey) { S.focus = null; S.focusKey = key; }
-  const period = S.tab === 'settings' ? null : periodData();
-  setAccent(segments((period || periodData()).list));
+  const period = S.tab === 'settings' || S.tab === 'cs' ? null : periodData(), skins = S.tab === 'cs' ? csAccent().segs : [];
+  setAccent(skins.length ? skins : segments((period || periodData()).list));
   const header = $('#pbar');
   header.hidden = !period;
   const before = $('.orb .dial:not(.leaving)'), wasHome = before && before.dataset.key;
   header.innerHTML = period ? renderPbar(period) : '';
   scroller.style.scrollSnapType = 'none'; // вернётся, когда остановки встанут на места
-  $('#main').innerHTML = { home: renderHome, ops: renderOps, stats: renderStats, settings: renderSettings }[S.tab](period);
-  const fab = S.tab === 'ops' || S.tab === 'stats';
+  $('#main').innerHTML = { home: renderHome, ops: renderOps, stats: renderStats, settings: renderSettings, cs: renderCs }[S.tab](period);
+  const cs = S.tab === 'cs', fab = S.tab === 'ops' || S.tab === 'stats' || (cs && S.cs.deals.length > 0);
+  $('#addBtn').dataset.act = cs ? 'cs-add' : 'add'; $('#addBtn').classList.toggle('mini', cs);
   $('#addBtn').hidden = !fab; $('#app').classList.toggle('no-fab', !fab);
-  bindFold();
+  bindFold(); bindReel(cs ? csHeld() : []);
   if (before && S.tab === 'home' && wasHome !== $('.orb .dial').dataset.key) meltDial(before);
-  $('#tabs').innerHTML = [['home', 'house', 'Главная'], ['ops', 'list', 'Операции'], ['stats', 'chart-column', 'Аналитика'], ['settings', 'sliders-horizontal', 'Настройки']]
+  $('#tabs').innerHTML = [['home', 'house', 'Главная'], ['ops', 'list', 'Операции'], ['cs', 'crosshair', 'Кс'], ['stats', 'chart-column', 'Аналитика'], ['settings', 'sliders-horizontal', 'Настройки']]
     .map(([k, i, n]) => `<button type="button" data-tab="${k}" ${S.tab === k ? 'aria-current="page"' : ''}>${ico(i, 24, 1.8)}${n}</button>`).join('');
 }
 
@@ -916,7 +918,7 @@ function tintedIcon({ color, icon }) {
 
 function walletRow(a, settings = false) {
   const value = balance(a);
-  return `<button type="button" class="item" data-act="wallet" data-id="${esc(a.id)}">
+  return `<button type="button" class="item" data-act="${a.id === CS_ID && !settings ? 'cs-tab' : 'wallet'}" data-id="${esc(a.id)}">
     ${tintedIcon(a)}
     <span class="wallet-info">
       <span class="what"><b>${esc(a.name)}</b>${a.inTotal === false ? '<span>Не входит в остаток</span>' : settings ? '<span>Входит в остаток</span>' : ''}</span>
@@ -1124,7 +1126,7 @@ function renderSettings() {
         <p class="muted">Записи хранятся только на этом устройстве. Сохраните копию, чтобы восстановить их на другом телефоне или компьютере.</p>
         <p class="muted" style="margin-top:8px">${last ? `Последняя копия от ${last.getDate()} ${MONTHS_GEN[last.getMonth()]} ${last.getFullYear()}.` : 'Копию ещё не сохраняли.'} ${S.persisted ? '' : 'Браузер может очистить память при её нехватке, поэтому копия особенно важна.'}</p>
         <div class="stack">${canShare ? `<button type="button" class="btn primary" data-act="share">Отправить копию</button><button type="button" class="btn" data-act="backup">Сохранить копию в файл</button>` : `<button type="button" class="btn primary" data-act="backup">Сохранить копию в файл</button>`}
-        <button type="button" class="btn" data-act="restore">Восстановить из копии</button><button type="button" class="btn" data-act="csv">Выгрузить в CSV для Excel</button></div></section>
+        <button type="button" class="btn" data-act="restore">Восстановить из копии</button><button type="button" class="btn" data-act="csv">Выгрузить в CSV для Excel</button>${S.cs.deals.length ? '<button type="button" class="btn" data-act="cs-csv">Выгрузить сделки кс в CSV</button>' : ''}</div></section>
       <section class="panel"><h2>Все данные</h2><p class="muted">${S.tx.length} записей. Приложение работает без интернета.</p><div class="stack"><button type="button" class="btn danger" data-act="wipe">Стереть все данные</button></div></section>
     </div>
   </div></div>`;
@@ -1133,6 +1135,7 @@ function renderSettings() {
 // ---------- шторка
 const sheet = $('#sheet');
 function openSheet(html, focus) {
+  sheet.classList.remove('tall');
   $('#sheetBody').innerHTML = html;
   if (!sheet.open) sheet.showModal();
   const f = focus && $(focus, sheet); if (f) setTimeout(() => f.focus(), 30);
@@ -1140,10 +1143,10 @@ function openSheet(html, focus) {
 const closeSheet = () => { if (sheet.open) sheet.close(); };
 sheet.addEventListener('click', e => { if (e.target === sheet) closeSheet(); });
 const sheetHead = title => `<div class="sheet-top"><h2 id="sheetTitle">${title}</h2><button type="button" class="icon" data-act="close" aria-label="Закрыть">${ico('x', 22)}</button></div>`;
-const walletChips = (act, sel, label) => `<div class="field"><span>${label}</span><div class="chips" role="group" aria-label="${label}">${S.meta.accounts.map(a => `<button type="button" data-act="${act}" data-v="${esc(a.id)}" aria-pressed="${sel === a.id}" style="--sel:${homeColor(a.color)}">${ico(a.icon, 18)}${esc(a.name)}</button>`).join('')}</div></div>`;
+const walletChips = (act, sel, label) => `<div class="field"><span>${label}</span><div class="chips" role="group" aria-label="${label}">${realAccounts().map(a => `<button type="button" data-act="${act}" data-v="${esc(a.id)}" aria-pressed="${sel === a.id}" style="--sel:${homeColor(a.color)}">${ico(a.icon, 18)}${esc(a.name)}</button>`).join('')}</div></div>`;
 const iconPicker = (sel, color, list) => `<div class="field"><span>Значок</span><div class="icons" role="group" aria-label="Значок" style="--sel:${homeColor(color)}">${list.map(n => `<button type="button" data-act="ficon" data-v="${n}" aria-pressed="${sel === n}" aria-label="${n}">${ico(n, 22)}</button>`).join('')}</div></div>`;
 const colorPicker = sel => `<div class="field"><span>Цвет</span><div class="swatches" role="group" aria-label="Цвет">${PALETTE.map(p => `<button type="button" data-act="fcolor" data-v="${p}" aria-pressed="${sel === p}" aria-label="Цвет ${homeColor(p)}" style="background:${homeColor(p)}"></button>`).join('')}</div></div>`;
-const PICK_ICONS = () => Object.keys(ICONS).filter(n => !['plus', 'minus', 'x', 'list', 'chart-column', 'sliders-horizontal', 'chevron-left', 'chevron-right', 'arrow-right', 'check', 'pencil', 'eye-off', 'circle-help'].includes(n));
+const PICK_ICONS = () => Object.keys(ICONS).filter(n => !['plus', 'minus', 'x', 'list', 'chart-column', 'sliders-horizontal', 'chevron-left', 'chevron-right', 'arrow-right', 'check', 'pencil', 'eye-off', 'circle-help', 'refresh-cw', 'search', 'external-link'].includes(n));
 
 function categoryOps(id) {
   const type = S.anType;
@@ -1164,7 +1167,8 @@ function categoryOps(id) {
 function txSheet(id, type) {
   const t = id ? S.tx.find(x => x.id === id) : null;
   if (id && !t) return;
-  const accs = S.meta.accounts, first = accs.find(a => a.id === S.meta.lastAcc) || accs[0];
+  if (t && t.cs) return csDealSheet(t.cs); // перевод из сделки правится вместе со сделкой
+  const accs = realAccounts(), first = accs.find(a => a.id === S.meta.lastAcc) || accs[0];
   const inPeriod = S.period.kind === 'all' || isNow(S.period) ? today() : range(S.period)[0];
   S.form = { id: t?.id || null, type: t?.type || type || 'expense', cat: t?.cat || null, acc: t?.acc || first?.id || null,
     to: t?.to || (accs.find(a => a.id !== (t?.acc || first?.id)) || {}).id || null,
@@ -1174,7 +1178,7 @@ function txSheet(id, type) {
 }
 function readTx() { const f = $('#txForm'); if (!f) return; S.form.amount = f.amount.value; S.form.date = f.date.value; S.form.note = f.note.value; }
 function drawTx(first) {
-  const F = S.form, used = usage(F.type), one = S.meta.accounts.length < 2;
+  const F = S.form, used = usage(F.type), one = realAccounts().length < 2;
   const cats = S.meta.categories.map((c, i) => [c, i]).filter(([c]) => c.type === F.type && (!c.hidden || c.id === F.cat))
     .sort(([a, i], [b, j]) => (used.get(b.id) || 0) - (used.get(a.id) || 0) || i - j).map(([c]) => c);
   const title = F.id ? 'Запись' : { expense: 'Новый расход', income: 'Новый доход', transfer: 'Перевод' }[F.type];
@@ -1198,7 +1202,7 @@ async function submitTx() {
   const F = S.form, amount = parseAmount(F.amount), err = $('#txErr');
   if (isNaN(amount)) { err.textContent = 'Введите сумму больше нуля.'; $('#txForm').amount.focus(); return; }
   if (F.type === 'transfer') {
-    if (S.meta.accounts.length < 2) { err.textContent = 'Сначала создайте второй кошелёк.'; return; }
+    if (realAccounts().length < 2) { err.textContent = 'Сначала создайте второй кошелёк.'; return; }
     if (!F.acc || !F.to || F.acc === F.to) { err.textContent = 'Выберите два разных кошелька.'; return; }
   } else if (!F.cat) { err.textContent = 'Выберите категорию.'; return; }
   if (!/^\d{4}-\d{2}-\d{2}$/.test(F.date)) { err.textContent = 'Укажите дату.'; return; }
@@ -1224,16 +1228,16 @@ function adjustSheet(t) {
 }
 
 function walletSheet(id) {
-  const a = id ? S.meta.accounts.find(x => x.id === id) : null, uses = a ? S.tx.filter(t => t.acc === a.id || t.to === a.id).length : 0;
+  const a = id ? S.meta.accounts.find(x => x.id === id) : null, cs = id === CS_ID, uses = a ? (cs ? S.cs.deals.length : S.tx.filter(t => t.acc === a.id || t.to === a.id).length) : 0;
   S.form = { kind: 'wallet', id: a?.id || '', icon: a?.icon || 'wallet', color: a?.color || PALETTE[(S.meta.accounts.length * 3 + 2) % PALETTE.length], inTotal: a ? a.inTotal !== false : true };
-  const canDelete = a && !uses && S.meta.accounts.length > 1;
+  const canDelete = a && !uses && (cs || realAccounts().length > 1);
   const icons = WALLET_ICONS.concat(PICK_ICONS().filter(n => !WALLET_ICONS.includes(n)));
   openSheet(`${sheetHead(a ? 'Кошелёк' : 'Новый кошелёк')}<form id="walletForm" novalidate>
     <label class="field"><span>Название</span><input name="name" maxlength="40" value="${esc(a?.name || '')}" placeholder="Например, Инвестиции" autocomplete="off"></label>
-    <label class="field"><span>${a ? 'Остаток сейчас' : 'Сейчас в кошельке'}</span><input name="bal" inputmode="decimal" value="${a ? esc(amountText(balance(a))) : ''}" placeholder="0" autocomplete="off"></label>
+    ${cs ? `<p class="muted" style="margin-bottom:14px">Сейчас ${money(balance(a))}: предметы и баланс Steam в реальных деньгах. Меняется на вкладке «Кс».</p>` : `<label class="field"><span>${a ? 'Остаток сейчас' : 'Сейчас в кошельке'}</span><input name="bal" inputmode="decimal" value="${a ? esc(amountText(balance(a))) : ''}" placeholder="0" autocomplete="off"></label>`}
     <label class="switch"><span>Учитывать в общем остатке<small>Если выключить, кошелёк останется отдельным блоком.</small></span><input type="checkbox" name="inTotal" ${S.form.inTotal ? 'checked' : ''}></label>
     ${iconPicker(S.form.icon, S.form.color, icons)}${colorPicker(S.form.color)}
-    ${a && uses ? `<p class="muted">В кошельке ${uses} зап., поэтому удалить его нельзя.</p>` : ''}<p class="err" id="walletErr" role="alert"></p>
+    ${a && uses ? `<p class="muted">В кошельке ${uses} ${cs ? plural(uses, 'сделка', 'сделки', 'сделок') : 'зап.'}, поэтому удалить его нельзя.</p>` : ''}<p class="err" id="walletErr" role="alert"></p>
     <div class="actions ${canDelete ? 'two' : ''}">${canDelete ? '<button type="button" class="btn danger" data-act="walletdelete">Удалить</button>' : ''}<button type="submit" class="btn primary">Сохранить</button></div></form>`, a ? null : 'input[name=name]');
 }
 function categorySheet(id, type) {
@@ -1254,7 +1258,7 @@ function download(name, text, mime) {
   const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 4000);
 }
-const backupText = () => JSON.stringify({ app: 'finance-pwa', version: VERSION, exported: new Date().toISOString(), meta: S.meta, tx: S.tx });
+const backupText = () => JSON.stringify({ app: 'finance-pwa', version: VERSION, exported: new Date().toISOString(), meta: S.meta, tx: S.tx, cs: S.cs });
 async function markBackup() { S.meta.lastBackup = Date.now(); await saveMeta(); render(); }
 async function backup() { download(`finance-${today()}.json`, backupText(), 'application/json'); await markBackup(); toast('Копия сохранена в загрузки'); }
 async function shareBackup() {
@@ -1278,15 +1282,16 @@ async function restore(file) {
   const ok = data && data.app === 'finance-pwa' && data.meta && Array.isArray(data.tx) && Array.isArray(data.meta.categories) && Array.isArray(data.meta.accounts) && data.meta.accounts.length;
   if (!ok) { toast('Это не файл копии этого приложения.'); return; }
   const when = data.exported ? new Date(data.exported) : null, whenText = when && !isNaN(when) ? ` от ${when.getDate()} ${MONTHS_GEN[when.getMonth()]} ${when.getFullYear()}` : '';
-  if (!confirm(`Заменить текущие данные копией${whenText}? В ней ${data.tx.length} записей. Текущие записи (${S.tx.length}) будут удалены.`)) return;
+  if (!confirm(`Заменить текущие данные копией${whenText}? В ней ${data.tx.length} записей. Текущие записи (${S.tx.length}) будут удалены${S.cs.deals.length ? `, портфель кс (${S.cs.deals.length} ${plural(S.cs.deals.length, 'сделка', 'сделки', 'сделок')}) заменится тем, что в копии` : ''}.`)) return;
   const types = ['income', 'expense', 'transfer', 'adjust'];
   const tx = data.tx.filter(t => t && t.id && /^\d{4}-\d{2}-\d{2}$/.test(t.date) && t.amount > 0 && types.includes(t.type));
   const meta = migrate(Object.assign(defaults(), data.meta));
-  await db.replaceAll(tx, meta); S.tx = tx; S.meta = meta; S.period = { kind: 'month', anchor: today() }; S.tab = 'home'; render(); toast('Данные восстановлены');
+  const cs = csClean(data.cs);
+  await db.replaceAll(tx, meta, cs); S.tx = tx; S.meta = meta; S.cs = cs; S.period = { kind: 'month', anchor: today() }; S.tab = 'home'; render(); toast('Данные восстановлены');
 }
 async function wipe() {
   if (!confirm('Стереть все записи, категории и кошельки? Это нельзя отменить. Если нужна копия, сначала сохраните её.')) return;
-  const meta = defaults(); await db.replaceAll([], meta); S.tx = []; S.meta = meta; render(); toast('Все данные стёрты');
+  const meta = defaults(); const cs = csEmpty(); await db.replaceAll([], meta, cs); S.tx = []; S.meta = meta; S.cs = cs; render(); toast('Все данные стёрты');
 }
 
 // ---------- уведомление снизу
@@ -1311,7 +1316,7 @@ function go(k) {
 let sw = null;
 document.addEventListener('touchstart', e => {
   sw = null;
-  if (sheet.open || S.tab === 'settings' || S.period.kind === 'all' || e.touches.length > 1 || e.target.closest('nav.tabs, .kinds')) return;
+  if (sheet.open || S.tab === 'settings' || S.tab === 'cs' || S.period.kind === 'all' || e.touches.length > 1 || e.target.closest('nav.tabs, .kinds')) return;
   const t = e.touches[0]; sw = { x: t.clientX, y: t.clientY, dx: 0, lock: null };
 }, { passive: true });
 document.addEventListener('touchmove', e => {
@@ -1345,8 +1350,8 @@ document.addEventListener('click', async e => {
     case 'close': closeSheet(); break;
     case 'ftype': readTx(); if (S.form.type !== v) { S.form.type = v; S.form.cat = null; } drawTx(); break;
     case 'fcat': readTx(); S.form.cat = v; drawTx(); break;
-    case 'facc': readTx(); S.form.acc = v; if (S.form.to === v) S.form.to = (S.meta.accounts.find(a => a.id !== v) || {}).id; drawTx(); break;
-    case 'fto': readTx(); S.form.to = v; if (S.form.acc === v) S.form.acc = (S.meta.accounts.find(a => a.id !== v) || {}).id; drawTx(); break;
+    case 'facc': readTx(); S.form.acc = v; if (S.form.to === v) S.form.to = (realAccounts().find(a => a.id !== v) || {}).id; drawTx(); break;
+    case 'fto': readTx(); S.form.to = v; if (S.form.acc === v) S.form.acc = (realAccounts().find(a => a.id !== v) || {}).id; drawTx(); break;
     case 'fdelete': deleteTx(S.form.id); break;
     case 'antype': S.anType = v; render(); break;
     case 'category-ops': categoryOps(id); break;
@@ -1362,6 +1367,7 @@ document.addEventListener('click', async e => {
     case 'restore': $('#importFile').click(); break;
     case 'csv': csv(); break;
     case 'wipe': wipe(); break;
+    default: csAct(b.dataset.act, v, id); break;
     case 'update': if (S.updateReady) S.updateReady.postMessage('skipWaiting'); break;
   }
 });
@@ -1375,14 +1381,15 @@ document.addEventListener('submit', async e => {
   e.preventDefault();
   const f = e.target;
   if (f.id === 'txForm') return submitTx();
+  if (/^cs/.test(f.id)) return csForm(f);
   if (f.id === 'walletForm') {
-    const name = f.name.value.trim(), bal = parseSigned(f.bal.value);
+    const name = f.name.value.trim(), bal = f.bal ? parseSigned(f.bal.value) : 0;
     if (!name) { $('#walletErr').textContent = 'Введите название.'; return; }
     if (isNaN(bal)) { $('#walletErr').textContent = 'Остаток: введите число, например 15000 или -2000.'; return; }
     const a = S.meta.accounts.find(x => x.id === S.form.id), props = { name, icon: S.form.icon, color: S.form.color, inTotal: f.inTotal.checked };
     if (a) {
       Object.assign(a, props);
-      const diff = bal - balance(a);
+      const diff = f.bal ? bal - balance(a) : 0;
       if (diff) { const t = { id: uid(), type: 'adjust', amount: Math.abs(diff), sign: diff < 0 ? -1 : 1, acc: a.id, date: today(), note: '', created: Date.now() }; await db.put('tx', t); S.tx.push(t); }
     } else S.meta.accounts.push({ id: uid(), start: bal, ...props });
     await saveMeta(); closeSheet(); render(); return;
@@ -1397,7 +1404,7 @@ document.addEventListener('submit', async e => {
   }
 });
 $('#importFile').addEventListener('change', e => { const file = e.target.files[0]; e.target.value = ''; if (file) restore(file); });
-$('#addBtn').innerHTML = ico('plus', 22, 2.4) + 'Добавить';
+$('#addBtn').innerHTML = ico('plus', 22, 2.4) + 'Добавить'; $('#addBtn').setAttribute('aria-label', 'Добавить');
 
 // ---------- офлайн и обновления
 function registerSW() {
@@ -1419,6 +1426,7 @@ async function boot() {
     S.meta = migrate(meta ? Object.assign(defaults(), meta) : defaults());
     if (!meta || !meta.since) S.meta.since = Math.min(Date.now(), ...S.tx.map(t => t.created || Date.now()));
     if (!meta || !meta.since || meta.version !== VERSION) await saveMeta();
+    S.cs = csClean(await db.get('meta', 'cs'));
   } catch (e) {
     $('#main').innerHTML = '<div class="empty"><b>Не удалось открыть память приложения</b>Браузер не дал доступ к хранилищу. Если это режим инкогнито, откройте приложение в обычном окне.</div>';
     return;

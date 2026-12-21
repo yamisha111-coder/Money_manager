@@ -437,11 +437,12 @@ button { cursor: pointer; }
 
 /* Navigation: same color as the page, so the strip under the gesture bar matches */
 nav.tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; background: var(--paper); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); }
-nav.tabs div { max-width: 560px; margin: 0 auto; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); height: var(--nav); }
-nav.tabs button { min-width: 0; padding-inline: 0; border: 0; background: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 12px; color: var(--ink2); }
+nav.tabs div { max-width: 560px; margin: 0 auto; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); height: var(--nav); }
+nav.tabs button { min-width: 0; padding-inline: 0; border: 0; background: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: clamp(11px, 3.2vw, 12px); color: var(--ink2); }
 nav.tabs button[aria-current="page"] { color: var(--accent); font-weight: 600; }
 .add { position: fixed; z-index: 6; right: max(16px, calc(50vw - 264px)); bottom: calc(var(--nav) + 16px + env(safe-area-inset-bottom)); display: flex; align-items: center; gap: 8px; padding: 0 22px 0 18px; height: 56px; border: 0; border-radius: 28px; background: var(--accent); color: var(--on-accent); font-weight: 600; font-size: 16px; box-shadow: 0 6px 22px color-mix(in srgb, var(--accent) 28%, transparent), inset 0 1px 0 #FFF3; }
 .add[hidden] { display: none; }
+.add.mini { width: 56px; padding: 0; justify-content: center; gap: 0; font-size: 0; }
 @media (min-width: 860px) { .add { right: max(44px, calc(50vw - 456px)); } }
 
 /* Sheet */
@@ -489,6 +490,142 @@ dialog.sheet::backdrop { background: #070C1B75; }
 .actions { display: grid; grid-template-columns: 1fr; gap: 8px; margin-top: 6px; }
 .actions.two { grid-template-columns: auto 1fr; }
 
+/* Инвестиции в кс: реальные деньги зелёные, баланс Steam синий, везде одинаково */
+.cs { --side: var(--mint); position: relative; padding-top: calc(18px + env(safe-area-inset-top)); max-width: 580px; margin-inline: auto; }
+.cs.in-steam { --side: var(--blue); }
+.cs .cs-top { margin-bottom: 12px; }
+.cs-glow {
+  position: absolute; z-index: -1; pointer-events: none; top: -60px; left: 50%; width: 150vw; max-width: 1000px; height: 520px; transform: translateX(-50%);
+  background: var(--glow); filter: blur(56px) saturate(1.25); opacity: calc(var(--haze) * .5);
+  mask: radial-gradient(ellipse 58% 50% at 50% 48%, #000, #0009 45%, transparent);
+}
+.steam { color: var(--blue); display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.steam .ic { opacity: .9; }
+.cs-total { margin: 20px 0 16px; }
+.cs-total b { font-size: min(13cqw, 50px, calc(164cqw / var(--length))); }
+.cs-total em { display: inline-block; margin-top: 8px; padding: 4px 12px; border-radius: 20px; font-style: normal; font-size: 15px; font-weight: 600; background: color-mix(in srgb, currentColor 13%, transparent); }
+
+.cs-tile, .pic { position: relative; display: grid; place-items: center; flex: none; }
+.cs-tile {
+  width: 58px; height: 46px; border-radius: 12px 12px 9px 9px; overflow: hidden; color: var(--tone);
+  background: radial-gradient(ellipse at 50% 115%, color-mix(in srgb, var(--tone) 46%, transparent), transparent 72%), color-mix(in srgb, var(--track) 70%, transparent);
+  box-shadow: inset 0 -3px 0 var(--tone);
+}
+.pic { width: 100%; height: 100%; }
+.pic img { position: absolute; inset: 3px 4px 6px; width: calc(100% - 8px); height: calc(100% - 9px); object-fit: contain; }
+.pic .ic { opacity: .8; }
+.pic.seen .ic { visibility: hidden; }
+
+/* Лента, как при открытии кейса */
+.cs-reel {
+  position: relative; margin-inline: calc(-1 * var(--gutter)); height: 118px; overflow: hidden; touch-action: pan-y; user-select: none; -webkit-user-select: none;
+  mask: linear-gradient(90deg, transparent, #000 16% 84%, transparent);
+}
+.reel-track { display: flex; width: max-content; padding-block: 8px; will-change: transform; }
+.reel-cell {
+  position: relative; width: 108px; height: 102px; margin-inline: 4px; padding: 0; border: 0; border-radius: 16px 16px 12px 12px; overflow: hidden; color: var(--tone);
+  background: radial-gradient(ellipse at 50% 108%, color-mix(in srgb, var(--tone) 58%, transparent), transparent 74%), linear-gradient(color-mix(in srgb, var(--card) 62%, transparent), color-mix(in srgb, var(--card) 86%, transparent));
+  box-shadow: inset 0 -4px 0 var(--tone), inset 0 1px 0 #FFFFFF14;
+}
+.reel-cell .pic img { inset: 8px 8px 18px; width: calc(100% - 16px); height: calc(100% - 26px); filter: drop-shadow(0 6px 10px #0007); }
+.reel-cell i { position: absolute; right: 8px; top: 6px; font: 600 11.5px "Onest", sans-serif; color: var(--ink2); }
+.reel-cell.win { animation: win 2.6s ease both; z-index: 1; }
+.reel-mark { position: absolute; left: 50%; top: 0; bottom: 0; width: 2px; margin-left: -1px; border-radius: 2px; background: linear-gradient(var(--accent), transparent 16% 84%, var(--accent)); pointer-events: none; }
+@keyframes win {
+  0%, 100% { transform: none; box-shadow: inset 0 -4px 0 var(--tone), inset 0 1px 0 #FFFFFF14; }
+  14%, 78% { transform: scale(1.06); box-shadow: inset 0 -4px 0 var(--tone), inset 0 0 0 1.5px var(--tone), 0 0 26px color-mix(in srgb, var(--tone) 55%, transparent); }
+}
+.cs-best { margin: 6px 0 16px; text-align: center; font-size: 14px; color: var(--ink2); }
+.cs-best b { font-weight: 600; }
+
+/* Два кармана */
+.cs-purse { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.cs-purse .mbtn { gap: 0; align-content: start; background: linear-gradient(160deg, color-mix(in srgb, var(--tone) 15%, transparent), transparent 62%), color-mix(in srgb, var(--card) 46%, transparent); border-color: color-mix(in srgb, var(--tone) 24%, transparent); }
+.cs-purse .real { --tone: var(--mint); }
+.cs-purse .steam-side { --tone: var(--blue); }
+.cs-purse b { margin-top: 10px; }
+.cs-purse small { font-size: 13px; color: var(--ink2); }
+.cs-purse dl { margin: 10px 0 0; padding-top: 9px; border-top: 1px solid color-mix(in srgb, var(--tone) 18%, transparent); font-size: 13px; display: grid; gap: 3px; }
+.cs-purse dl div { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: 6px; }
+.cs-purse dt { color: var(--ink2); }
+.cs-purse dd { margin: 0 0 0 auto; font-weight: 500; white-space: nowrap; }
+.cs-rate { display: flex; align-items: center; justify-content: center; gap: 7px; margin: 10px auto 16px; padding: 7px 14px; min-height: 36px; border: 0; border-radius: 20px; background: none; font-size: 13.5px; font-weight: 500; color: var(--ink2); }
+.cs-rate > span:not(.steam) { color: var(--mint); }
+.cs-gap { margin-top: 18px; }
+.cs-body > .panel { margin-top: 16px; }
+.cs .item .sum small { display: block; font-size: 13px; font-weight: 500; color: var(--ink2); letter-spacing: 0; }
+.cs .item .what b { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.3; }
+.cs .timeline { margin-top: 18px; }
+.cs-old { margin-top: 16px; }
+
+.cs-side { background: color-mix(in srgb, var(--card) 80%, transparent); }
+.cs-readout b { display: block; font-size: 26px; font-weight: 600; letter-spacing: -.04em; line-height: 1.2; }
+.cs-readout span { font-size: 13px; color: var(--ink2); }
+.cs-readout i, .cs-facts i { font-style: normal; }
+.cs-chart { touch-action: pan-y; }
+.cs-chart .glowline { filter: blur(5px); }
+.cs-side .keys { margin-bottom: 12px; }
+.dash { width: 14px; border-top: 2px dashed var(--ink2); }
+.cs-part { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; padding: 11px 0; }
+.cs-part + .cs-part { border-top: 1px solid var(--line); }
+.cs-part .what b { display: block; font-weight: 500; }
+.cs-part .what span { font-size: 13px; color: var(--ink2); }
+.cs-part .sum { font-weight: 600; letter-spacing: -.025em; white-space: nowrap; }
+.cs-part.total { font-size: 17px; }
+.scale { grid-column: 1 / -1; position: relative; height: 6px; margin-top: 6px; border-radius: 3px; background: linear-gradient(90deg, transparent calc(50% - 1px), var(--ink2) 0 calc(50% + 1px), transparent 0) no-repeat, var(--track); }
+.scale i { position: absolute; top: 0; bottom: 0; min-width: 2px; }
+.scale .plus { left: calc(50% + 1px); border-radius: 0 3px 3px 0; background: var(--positive); }
+.scale .minus { right: calc(50% + 1px); border-radius: 3px 0 0 3px; background: var(--negative); }
+.breakdown .kinds { margin: 12px 0; }
+.cs-stack { display: flex; gap: 3px; height: 12px; margin: 4px 0 8px; }
+.cs-stack i { flex: 0 1 0; min-width: 4px; border-radius: 4px; background: linear-gradient(90deg, var(--tone), color-mix(in srgb, var(--tone) 68%, white)); box-shadow: 0 0 14px color-mix(in srgb, var(--tone) 45%, transparent); }
+
+.cs-empty { text-align: center; margin: 22px 0; }
+.cs-empty b { font-size: 21px; font-weight: 600; letter-spacing: -.035em; display: block; margin-bottom: 6px; }
+.cs-empty .stack { margin-top: 18px; }
+
+/* Шторки */
+.seg.fit button { flex: 1 1 auto; font-size: clamp(12px, 3.5vw, 14px); }
+.chips button.plain { padding-inline: 13px; }
+.cs-hits { max-height: 44dvh; overflow: hidden auto; overscroll-behavior: contain; margin-bottom: 10px; }
+.cs-hits .item { min-height: 58px; padding-block: 6px; }
+.cs-hits .what b { white-space: normal; line-height: 1.3; }
+.cs-chosen { display: flex; align-items: center; gap: 14px; margin-bottom: 14px; padding: 10px 14px; border-radius: 16px 16px 12px 12px; box-shadow: inset 0 -3px 0 var(--tone); color: var(--tone);
+  background: radial-gradient(ellipse at 18% 120%, color-mix(in srgb, var(--tone) 42%, transparent), transparent 66%), var(--paper); }
+.cs-chosen .pic { width: 104px; height: 78px; }
+.cs-chosen b { display: block; font-weight: 600; color: var(--ink); line-height: 1.3; }
+.cs-chosen .btn { min-height: 32px; padding: 4px 0; font-size: 14px; }
+.cs-pair { display: grid; grid-template-columns: 1.6fr 1fr; gap: 12px; }
+.cs-pair.arrow { grid-template-columns: 1fr auto 1fr; align-items: center; gap: 8px; }
+.cs-pair.arrow > .ic { color: var(--ink2); margin-top: 12px; }
+.cs-sumline { margin: -4px 0 12px; font-weight: 600; }
+.cs-sumline:empty { display: none; }
+.cs-tip { margin-bottom: 14px; }
+.cs-item { text-align: center; }
+.cs-big { height: 178px; margin: -4px -20px 8px; background: radial-gradient(ellipse at 50% 100%, color-mix(in srgb, var(--tone) 44%, transparent), transparent 66%); box-shadow: inset 0 -3px 0 var(--tone); color: var(--tone); }
+.cs-big .pic img { inset: 6px 20px 14px; width: calc(100% - 40px); height: calc(100% - 20px); filter: drop-shadow(0 10px 18px #0008); }
+.cs-facts { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 16px; margin: 16px 0; text-align: left; }
+.cs-facts dt { font-size: 13px; color: var(--ink2); }
+.cs-facts dd { margin: 0; font-size: 18px; font-weight: 600; letter-spacing: -.03em; }
+.cs-now { display: grid; grid-template-columns: 1fr auto auto; gap: 8px; align-items: end; text-align: left; }
+.cs-now .field, .cs-now .seg { margin: 0; }
+.cs-now .field > span { white-space: nowrap; }
+.cs-now .seg button { padding-inline: 9px; font-size: 13px; min-height: 38px; }
+.cs-now .btn { padding-inline: 14px; min-height: 46px; }
+.actions.pair { grid-template-columns: 1fr 1fr; margin: 14px 0 4px; }
+.cs-item .timeline { text-align: left; margin-top: 18px; }
+.cs-pricelist { max-height: 56dvh; overflow: hidden auto; overscroll-behavior: contain; margin-bottom: 12px; }
+.cs-pricelist .item input:not([type=checkbox]) { width: 88px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); padding: 8px 10px; min-height: 44px; }
+.cs-pricelist input[type=checkbox] { width: 22px; height: 22px; flex: none; accent-color: var(--accent); }
+.cs-pricelist a.icon { width: 30px; height: 44px; }
+.cs-pricelist .item { gap: 10px; }
+.cs-pricelist .what b { white-space: normal; line-height: 1.3; }
+/* Пока ищут предмет, шторка во весь рост: иначе список уйдёт под клавиатуру. */
+dialog.sheet.tall { height: 94dvh; }
+.sheet.tall .cs-hits { max-height: none; }
+@media (prefers-reduced-motion: no-preference) { .cs-glow { animation: cs-breathe 8s ease-in-out var(--clock, 0s) infinite alternate; } @keyframes cs-breathe { from { opacity: calc(var(--haze) * .34); } } }
+@media (min-width: 860px) { .cs { padding-top: calc(clamp(24px, 7vh, 72px) + env(safe-area-inset-top)); } }
+
 .toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(var(--nav) + 84px + env(safe-area-inset-bottom)); z-index: 20; background: var(--ink); color: var(--paper); padding: 10px 10px 10px 16px; border-radius: 12px; display: flex; gap: 12px; align-items: center; font-size: 15px; max-width: calc(100% - 32px); }
 .toast button { border: 0; background: none; color: var(--paper); text-decoration: underline; font-weight: 600; padding: 6px 8px; }
 .toast[hidden] { display: none; }
@@ -510,6 +647,7 @@ dialog.sheet::backdrop { background: #070C1B75; }
 <div class="toast" id="toast" role="status" hidden><span id="toastText"></span><button type="button" id="toastAct" hidden></button></div>
 <input type="file" id="importFile" accept=".json,application/json" hidden>
 <script src="./icons.js"></script>
+<script src="./cs.js"></script>
 <script src="./app.js"></script>
 </body>
 </html>

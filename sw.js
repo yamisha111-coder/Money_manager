@@ -1,8 +1,8 @@
 // Офлайн-кэш приложения. При выпуске новой версии меняется VERSION.
-const VERSION = 'v7';
+const VERSION = 'v8';
 const CACHE = 'finance-' + VERSION;
 const FILES = [
-  './', './index.html', './app.js', './icons.js', './manifest.webmanifest',
+  './', './index.html', './app.js', './cs.js', './cs-items.json', './icons.js', './manifest.webmanifest',
   './icons/icon-192.png', './icons/icon-512.png', './icons/maskable-512.png',
   './fonts/onest-cyrillic-400-normal.woff2', './fonts/onest-latin-400-normal.woff2', './fonts/onest-latin-ext-400-normal.woff2',
   './fonts/onest-cyrillic-500-normal.woff2', './fonts/onest-latin-500-normal.woff2', './fonts/onest-latin-ext-500-normal.woff2',
