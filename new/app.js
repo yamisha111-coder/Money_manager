@@ -449,7 +449,7 @@ const DROP = Array.from({ length: 41 }, (_, i) => (1 + Math.cos(Math.PI * i / 40
 function foldShape(chart, open, wave = 0) {
   const { size, radius, lineY, span } = chart, x0 = size / 2, last = open >= .9995;
   const top = mix(x0 - radius, lineY, easeBetween(open, 0, .5)), depth = last ? 0 : 2 * radius * (1 - open);
-  const wide = last ? span : span * easeBetween(open, .04, .86), bell = last ? 1 : easeBetween(open, .12, .76);
+  const wide = last ? span : span * easeBetween(open, .03, .78), bell = last ? 1 : easeBetween(open, .08, .52);
   const lift = mix(.5, 1.2, easeBetween(open, 0, .4)), peak = lift / (lift + .5), norm = radius * (1 - .12 * open) / (peak ** lift * (1 - peak) ** .5);
   // Ширина капли на глубине v: круг с вытянутым верхом, тонкие усы у линии и пологий колокол.
   const reach = v => norm * v ** lift * Math.sqrt(1 - v) * (1 - bell)
@@ -519,7 +519,8 @@ function sizeRing(chart) {
 
 function drawRing(chart, progress, open, shape) {
   const { size, glow, side } = chart, half = size / 2, { top, depth, wide, from: left, to: right, find, point, trace } = shape;
-  const thin = easeBetween(progress, 0, .8), calm = 1 - easeBetween(progress, 0, .3), box = [-side, size + 2 * side];
+  const thin = easeBetween(progress, 0, .46), calm = 1 - easeBetween(progress, 0, .3), box = [-side, size + 2 * side];
+  const [soft, sharp] = ringLayers.map(x => x.c);
   const stroke = (c, from, to, d, width) => { c.lineWidth = width; c.beginPath(); trace(c, from, to, d); c.stroke(); };
   const bands = (c, list, power, scale) => {
     if (power < .004 || scale < .02) return;
@@ -540,9 +541,19 @@ function drawRing(chart, progress, open, shape) {
   // Бока капли красятся вдоль контура, растёкшийся верх по горизонтали. К концу
   // капля целиком принимает цвета линии, в которую уходит.
   const seam = top + .0075 * size + .5, wash = easeBetween(open, .4, .88);
+  // Свечение и заливка капли переливаются плавно, чёткие границы остаются только на линии.
+  const blendAll = soft => {
+    const paint = soft.createLinearGradient(half - wide, 0, half + wide, 0);
+    paints.forEach(({ colors }, i) => {
+      const { low, high } = chart.pieces[i], k = Math.min(.03, (high - low) / 2);
+      paint.addColorStop(low + k, colors[0]); paint.addColorStop(high - k, colors[1]);
+    });
+    return paint;
+  };
   const columns = (c, y, height, alpha) => {
     if (alpha <= 0 || wide < 1) return;
     c.globalAlpha = alpha;
+    if (c === soft) { c.fillStyle = blendAll(c); c.fillRect(open > .8 || alpha < 1 ? box[0] : half - wide, y, open > .8 || alpha < 1 ? box[1] : 2 * wide, height); c.globalAlpha = 1; return; }
     for (const { x: [a, b], colors } of paints) {
       const from = a <= half - wide + .01 ? (alpha < 1 || open > .8 ? -side : a) : a, to = b >= half + wide - .01 ? (alpha < 1 || open > .8 ? size + side : b) : b + .5;
       const paint = c.createLinearGradient(a, 0, b, 0);
@@ -587,7 +598,7 @@ function drawRing(chart, progress, open, shape) {
     c.setTransform(...place); c.strokeStyle = c.fillStyle = '#fff'; c.lineJoin = 'round'; c.lineCap = 'butt';
   }
 
-  const [soft, sharp] = ringLayers.map(x => x.c), fade = .5 * easeBetween(open, .25, .55) * (1 - easeBetween(open, .7, 1));
+  const fade = .5 * easeBetween(open, .25, .55) * (1 - easeBetween(open, .7, 1));
   bands(soft, glow.halo, 1 - easeBetween(progress, .08, .8), mix(1, .4, thin));
   bands(soft, glow.shine, easeBetween(progress, .3, .95), 1);
   // Внутри капли лёгкая заливка: видно, что это жидкость, а не проволока.
