@@ -167,7 +167,7 @@ const acc = id => S.meta.accounts.find(a => a.id === id) || { id, name: 'Кош�
 const inR = (list, r) => (r ? list.filter(t => t.date >= r[0] && t.date <= r[1]) : []);
 const sum = (list, type) => list.reduce((a, t) => a + (t.type === type ? t.amount : 0), 0);
 const byCat = (list, type) => { const map = new Map(); list.forEach(t => { if (t.type === type) map.set(t.cat, (map.get(t.cat) || 0) + t.amount); }); return [...map].sort((a, b) => b[1] - a[1]); };
-// Кошелёк «Кс» стоит столько, сколько сейчас стоит портфель в настоящих деньгах.
+// В кошельке «Кс» столько, сколько настоящих денег вложено и ещё не вернулось.
 const balance = a => (a.id === CS_ID ? csValue() : S.tx.reduce((s, t) => {
   if (t.type === 'income' && t.acc === a.id) return s + t.amount;
   if (t.type === 'expense' && t.acc === a.id) return s - t.amount;
@@ -204,7 +204,7 @@ function render() {
   const cs = S.tab === 'cs', fab = S.tab === 'ops' || S.tab === 'stats' || (cs && S.cs.deals.length > 0);
   $('#addBtn').dataset.act = cs ? 'cs-add' : 'add'; $('#addBtn').classList.toggle('mini', cs);
   $('#addBtn').hidden = !fab; $('#app').classList.toggle('no-fab', !fab);
-  bindFold(); bindReel(cs ? csHeld() : []);
+  bindFold(); bindReel(cs ? csReel() : []);
   if (before && S.tab === 'home' && wasHome !== $('.orb .dial').dataset.key) meltDial(before);
   $('#tabs').innerHTML = [['home', 'house', 'Главная'], ['ops', 'list', 'Операции'], ['cs', 'crosshair', 'Кс'], ['stats', 'chart-column', 'Аналитика'], ['settings', 'sliders-horizontal', 'Настройки']]
     .map(([k, i, n]) => `<button type="button" data-tab="${k}" ${S.tab === k ? 'aria-current="page"' : ''}>${ico(i, 24, 1.8)}${n}</button>`).join('');
@@ -1234,7 +1234,7 @@ function walletSheet(id) {
   const icons = WALLET_ICONS.concat(PICK_ICONS().filter(n => !WALLET_ICONS.includes(n)));
   openSheet(`${sheetHead(a ? 'Кошелёк' : 'Новый кошелёк')}<form id="walletForm" novalidate>
     <label class="field"><span>Название</span><input name="name" maxlength="40" value="${esc(a?.name || '')}" placeholder="Например, Инвестиции" autocomplete="off"></label>
-    ${cs ? `<p class="muted" style="margin-bottom:14px">Сейчас ${money(balance(a))}: предметы и баланс Steam в реальных деньгах. Меняется на вкладке «Кс».</p>` : `<label class="field"><span>${a ? 'Остаток сейчас' : 'Сейчас в кошельке'}</span><input name="bal" inputmode="decimal" value="${a ? esc(amountText(balance(a))) : ''}" placeholder="0" autocomplete="off"></label>`}
+    ${cs ? `<p class="muted" style="margin-bottom:14px">Сейчас ${money(balance(a))}: вложено в кс и ещё не вернулось. Меняется на вкладке «Кс».</p>` : `<label class="field"><span>${a ? 'Остаток сейчас' : 'Сейчас в кошельке'}</span><input name="bal" inputmode="decimal" value="${a ? esc(amountText(balance(a))) : ''}" placeholder="0" autocomplete="off"></label>`}
     <label class="switch"><span>Учитывать в общем остатке<small>Если выключить, кошелёк останется отдельным блоком.</small></span><input type="checkbox" name="inTotal" ${S.form.inTotal ? 'checked' : ''}></label>
     ${iconPicker(S.form.icon, S.form.color, icons)}${colorPicker(S.form.color)}
     ${a && uses ? `<p class="muted">В кошельке ${uses} ${cs ? plural(uses, 'сделка', 'сделки', 'сделок') : 'зап.'}, поэтому удалить его нельзя.</p>` : ''}<p class="err" id="walletErr" role="alert"></p>

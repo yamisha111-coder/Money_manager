@@ -538,21 +538,10 @@ dialog.sheet::backdrop { background: #070C1B75; }
 .cs-best { margin: 6px 0 16px; text-align: center; font-size: 14px; color: var(--ink2); }
 .cs-best b { font-weight: 600; }
 
-/* Два кармана */
-.cs-purse { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-.cs-purse .mbtn { gap: 0; align-content: start; background: linear-gradient(160deg, color-mix(in srgb, var(--tone) 15%, transparent), transparent 62%), color-mix(in srgb, var(--card) 46%, transparent); border-color: color-mix(in srgb, var(--tone) 24%, transparent); }
-.cs-purse .real { --tone: var(--mint); }
-.cs-purse .steam-side { --tone: var(--blue); }
-.cs-purse b { margin-top: 10px; }
-.cs-purse small { font-size: 13px; color: var(--ink2); }
-.cs-purse dl { margin: 10px 0 0; padding-top: 9px; border-top: 1px solid color-mix(in srgb, var(--tone) 18%, transparent); font-size: min(13px, 9.2cqw); display: grid; gap: 3px; }
-.cs-purse dl div { display: flex; justify-content: space-between; column-gap: 4px; }
-.cs-purse dt { color: var(--ink2); }
-.cs-purse dd { margin: 0 0 0 auto; font-weight: 500; white-space: nowrap; }
-.cs-rate { display: flex; align-items: center; justify-content: center; gap: 7px; margin: 10px auto 16px; padding: 7px 14px; min-height: 36px; border: 0; border-radius: 20px; background: none; font-size: 13.5px; font-weight: 500; color: var(--ink2); }
-.cs-rate > span:not(.steam) { color: var(--mint); }
+.cs-pill { display: flex; align-items: center; justify-content: center; gap: 7px; margin: -6px auto 10px; padding: 7px 14px; min-height: 36px; border: 0; border-radius: 20px; background: none; font-size: 14px; font-weight: 500; color: var(--ink2); }
 .cs-gap { margin-top: 18px; }
 .cs-body > .panel { margin-top: 16px; }
+.cs-body > .panel h2 { margin-top: 0; }
 .cs .item .sum small { display: block; font-size: 13px; font-weight: 500; color: var(--ink2); letter-spacing: 0; }
 .cs .item .what b { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.3; }
 .cs .timeline { margin-top: 18px; }
@@ -562,23 +551,29 @@ dialog.sheet::backdrop { background: #070C1B75; }
 .inline { border: 0; background: none; padding: 0; color: var(--accent); font: inherit; font-weight: 600; }
 
 .cs-side { background: color-mix(in srgb, var(--card) 80%, transparent); }
-.cs-readout b { display: block; font-size: 26px; font-weight: 600; letter-spacing: -.04em; line-height: 1.2; }
-.cs-readout span { font-size: 13px; color: var(--ink2); }
-.cs-readout i, .cs-facts i { font-style: normal; }
+.cs-readout { display: grid; grid-template-columns: repeat(3, minmax(0, auto)); justify-content: space-between; gap: 2px 10px; margin-bottom: 12px; container-type: inline-size; }
+.cs-readout small { grid-column: 1 / -1; font-size: 13px; color: var(--ink2); margin-bottom: 4px; }
+.cs-readout i { font-style: normal; font-size: 13px; color: var(--ink2); display: flex; align-items: center; gap: 6px; }
+.cs-readout i::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--line-tone); box-shadow: 0 0 10px var(--line-tone); }
+.cs-readout b { display: block; font-size: min(18px, 5.4cqw); font-weight: 600; letter-spacing: -.035em; white-space: nowrap; }
+.cs-facts i { font-style: normal; }
+.cs-none { padding: 26px 0; text-align: center; }
 .cs-chart { touch-action: pan-y; }
 .cs-chart .glowline { filter: blur(5px); }
-.cs-side .keys { margin-bottom: 12px; }
-.dash { width: 14px; border-top: 2px dashed var(--ink2); }
+.cs-side .kinds { margin: 10px 0 0; }
+.cs-side + .kinds { margin-top: 16px; }
+@media (prefers-reduced-motion: no-preference) {
+  .draw .wire, .draw .glowline { stroke-dasharray: 1; animation: cs-draw 1.1s cubic-bezier(.4, 0, .2, 1) var(--late, 0s) both; }
+  .draw .area, .draw .probe { animation: cs-rise .5s ease calc(var(--late, 0s) + .7s) both; }
+  @keyframes cs-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+  @keyframes cs-rise { from { opacity: 0; } }
+}
 .cs-part { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; padding: 11px 0; }
 .cs-part + .cs-part { border-top: 1px solid var(--line); }
 .cs-part .what b { display: block; font-weight: 500; }
 .cs-part .what span { font-size: 13px; color: var(--ink2); }
 .cs-part .sum { font-weight: 600; letter-spacing: -.025em; white-space: nowrap; }
 .cs-part.total { font-size: 17px; }
-.scale { grid-column: 1 / -1; position: relative; height: 6px; margin-top: 6px; border-radius: 3px; background: linear-gradient(90deg, transparent calc(50% - 1px), var(--ink2) 0 calc(50% + 1px), transparent 0) no-repeat, var(--track); }
-.scale i { position: absolute; top: 0; bottom: 0; min-width: 2px; }
-.scale .plus { left: calc(50% + 1px); border-radius: 0 3px 3px 0; background: var(--positive); }
-.scale .minus { right: calc(50% + 1px); border-radius: 3px 0 0 3px; background: var(--negative); }
 .breakdown .kinds { margin: 12px 0; }
 .cs-stack { display: flex; gap: 3px; height: 12px; margin: 4px 0 8px; }
 .cs-stack i { flex: 0 1 0; min-width: 4px; border-radius: 4px; background: linear-gradient(90deg, var(--tone), color-mix(in srgb, var(--tone) 68%, white)); box-shadow: 0 0 14px color-mix(in srgb, var(--tone) 45%, transparent); }
@@ -614,17 +609,11 @@ dialog.sheet::backdrop { background: #070C1B75; }
 .cs-facts { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 16px; margin: 16px 0; text-align: left; }
 .cs-facts dt { font-size: 13px; color: var(--ink2); }
 .cs-facts dd { margin: 0; font-size: 18px; font-weight: 600; letter-spacing: -.03em; }
-.cs-now { display: grid; grid-template-columns: 1fr auto auto; gap: 8px; align-items: end; text-align: left; }
-.cs-now .field, .cs-now .seg { margin: 0; }
-.cs-now .field > span { white-space: nowrap; }
-.cs-now .seg button { padding-inline: 9px; font-size: 13px; min-height: 38px; }
-.cs-now .btn { padding-inline: 14px; min-height: 46px; }
 .actions.pair { grid-template-columns: 1fr 1fr; margin: 14px 0 4px; }
 .cs-item .timeline { text-align: left; margin-top: 18px; }
 .cs-pricelist { max-height: 56dvh; overflow: hidden auto; overscroll-behavior: contain; margin-bottom: 12px; }
 .cs-pricelist .item input:not([type=checkbox]) { width: 88px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); padding: 8px 10px; min-height: 44px; }
 .cs-pricelist input[type=checkbox] { width: 22px; height: 22px; flex: none; accent-color: var(--accent); }
-.cs-pricelist a.icon { width: 30px; height: 44px; }
 .cs-pricelist .item { gap: 10px; }
 .cs-pricelist .what b { white-space: normal; line-height: 1.3; }
 /* Пока ищут предмет, шторка во весь рост: иначе список уйдёт под клавиатуру. */
