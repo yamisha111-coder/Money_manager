@@ -1,6 +1,6 @@
 'use strict';
-// Инвестиции в кс. Считаются только сами сделки: сколько потрачено, сколько выведено и что между ними.
-// Два кармана не смешиваются: настоящие деньги и баланс Steam. Текущих цен нет, prices в старых записях остались от версий 8 и 9.
+// Инвестиции в кс. Считаются только сами сделки: сколько потрачено, сколько выведено и сколько заработано на проданном.
+// Профита два: грязный вместе с продажами в Steam и чистый, который дошёл до настоящих денег. Текущих цен нет, prices в старых записях остались от версий 8 и 9.
 // Запись в памяти: ключ 'cs' в хранилище meta. Всё, что трогает настоящие кошельки, дублируется
 // обычным переводом между кошельком и «Кс», поэтому их остатки сходятся, а в расходы и доходы это не попадает.
 
@@ -16,7 +16,7 @@ const CS_IMG = 'https://community.akamai.steamstatic.com/economy/image/';
 const CS_PRE = 'i0CoZ81Ui0m-9KwlBY1L_18myuGuq1wfhWSaZgMttyVfPaERSR0Wqmu7LAocG';
 const STEAM_FEE = 1.15; // 5% Steam и 10% игра, сверх того, что получает продавец
 
-const csEmpty = () => ({ version: 1, rate: .7, cur: null, unit: 'real', items: [], deals: [], files: [] });
+const csEmpty = () => ({ version: 1, rate: .7, cur: null, items: [], deals: [], files: [] });
 // Копия приходит из файла, поэтому берём только то, что похоже на наши записи.
 function csClean(raw) {
   const base = csEmpty(), num = v => (Number.isFinite(v) ? Math.round(v) : 0), day = s => /^\d{4}-\d{2}-\d{2}$/.test(s);
@@ -27,7 +27,7 @@ function csClean(raw) {
   const known = new Set(items.map(x => x.id));
   const deals = raw.deals.filter(d => d && d.id && CS_DEALS[d.kind] && day(d.date) && (!d.item || known.has(d.item)) && (!/buy|sell/.test(d.kind) || (d.item && d.qty > 0 && d.price >= 0)))
     .map(d => ({ ...d, id: String(d.id), ...(d.item ? { qty: num(d.qty), price: num(d.price), pay: d.pay === 'real' ? 'real' : 'steam' } : { real: num(d.real), steam: num(d.steam) }), note: String(d.note || '') }));
-  return { ...base, rate: raw.rate > 0 && raw.rate < 1000 ? raw.rate : base.rate, cur: CURRENCIES.includes(raw.cur) ? raw.cur : null, unit: raw.unit === 'steam' ? 'steam' : 'real', skipOld: !!raw.skipOld, items, deals,
+  return { ...base, rate: raw.rate > 0 && raw.rate < 1000 ? raw.rate : base.rate, cur: CURRENCIES.includes(raw.cur) ? raw.cur : null, skipOld: !!raw.skipOld, items, deals,
     files: (Array.isArray(raw.files) ? raw.files : []).filter(f => f && f.id).map(f => ({ id: String(f.id), name: String(f.name || 'Файл'), at: day(f.at) ? f.at : today() })) };
 }
 
@@ -35,10 +35,7 @@ function csClean(raw) {
 const csCur = () => S.cs.cur || S.meta.currency;
 const moneyS = (v, plus) => money(Math.round(v), plus).slice(0, -S.meta.currency.length) + csCur();
 const whole = v => Math.round(v / 100) * 100;
-const inSteam = () => S.cs.unit === 'steam';
-const csMode = () => (inSteam() ? 'steam' : 'real');
-// Суммы не пересчитываются из одних денег в другие: каждая показана в тех, что выбраны сверху.
-const csSum = (v, plus) => (inSteam() ? moneyS(whole(v), plus) : money(whole(v), plus));
+const csSum = (v, plus) => money(whole(v), plus);
 const csBoth = (real, steam, plus) => [real || !steam ? money(whole(real), plus) : '', steam ? steamMark(whole(steam), plus) : ''].filter(Boolean).join(' ');
 const steamMark = (v, plus) => `<span class="steam">${ico('gamepad-2', 14, 2)}${esc(moneyS(v, plus))}</span>`;
 const pct = v => (v < 0 ? '−' : v > 0 ? '+' : '') + (Math.abs(v) >= .1 ? NF0.format(Math.abs(v) * 100) : new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 1 }).format(Math.abs(v) * 100)) + '%';
@@ -48,29 +45,45 @@ const csTone = v => (v > .5 ? 'pos' : v < -.5 ? 'neg' : '');
 const csItem = id => S.cs.items.find(x => x.id === id) || { id, name: 'Предмет удалён', type: 10, tone: CS_TONES[0], img: '', set: '', prices: [] };
 const csOrder = list => list.slice().sort((a, b) => a.date.localeCompare(b.date) || (a.created || 0) - (b.created || 0));
 const csTwo = () => ({ real: 0, steam: 0 });
-// Себестоимость средняя: при продаже уходит доля затрат, равная доле проданных штук. Курс k нужен,
-// только если предмет куплен за одни деньги, а продан за другие.
-function csCalc(deals = csOrder(S.cs.deals), k = S.cs.rate) {
-  const r = { pos: new Map(), steam: 0, games: 0, out: csTwo(), got: csTwo(), won: csTwo(), base: csTwo(), cross: csTwo(), short: null };
+// Рубль на балансе Steam считается рублём. Курс нужен, только если кошелёк Steam в другой валюте.
+const csFace = () => (csCur() === S.meta.currency ? 1 : S.cs.rate);
+// Оба профита считаются здесь и только по проданному.
+// Грязный: за сколько продано минус средняя цена покупки, за реальные и в Steam вместе.
+// Чистый: сколько пришло настоящих денег минус сколько настоящих денег за это отдано. Для этого баланс Steam помнит,
+// во что он обошёлся: проданный в Steam предмет или пополнение. Эта цена переходит в то, что на него куплено, и
+// списывается, когда деньги выходят в реальные. Если откуда баланс, не записано, он обошёлся по номиналу.
+function csCalc(deals = csOrder(S.cs.deals)) {
+  const face = csFace(), pool = { sum: 0, cost: 0 };
+  const r = { pos: new Map(), gains: new Map(), days: [], pool, steam: 0, games: 0, out: 0, got: 0, dirty: 0, clean: 0, exit: 0, base: 0, sales: csTwo(), short: null };
+  const take = v => {
+    const own = Math.min(v, pool.sum), cost = own ? pool.cost * own / pool.sum : 0;
+    pool.sum -= own; pool.cost = pool.sum ? pool.cost - cost : 0; return cost + face * (v - own);
+  };
   for (const d of deals) {
-    let p = null; const pay = d.pay === 'steam' ? 'steam' : 'real', other = pay === 'steam' ? 'real' : 'steam';
-    if (d.item) { p = r.pos.get(d.item); if (!p) r.pos.set(d.item, p = { qty: 0, left: csTwo(), out: csTwo(), got: csTwo(), won: csTwo(), base: csTwo(), sold: csTwo(), last: '' }); }
-    const sum = p ? d.price * d.qty : 0;
-    if (d.kind === 'topup') { r.steam += d.steam; r.out.real += d.real; }
-    else if (d.kind === 'cashout') { r.steam -= d.steam; r.got.real += d.real; }
-    else if (d.kind === 'spend') { r.steam -= d.steam; r.games += d.steam; }
-    else if (d.kind === 'fix') r.steam += d.steam;
-    else if (d.kind === 'buy') { p.qty += d.qty; p.left[pay] += sum; p.out[pay] += sum; r.out[pay] += sum; p.last = d.date; }
-    else if (d.kind === 'sell') {
-      if (d.qty > p.qty) { r.short = r.short || d; continue; }
-      const part = d.qty / p.qty, own = p.left[pay] * part, alien = p.left[other] * part, cost = own + (pay === 'steam' ? alien / k : alien * k);
-      p.left[pay] -= own; p.left[other] -= alien; p.qty -= d.qty; if (!p.qty) p.left = csTwo();
-      if (alien) r.cross[pay]++;
-      p.got[pay] += sum; r.got[pay] += sum; p.sold[pay] += d.qty;
-      p.base[pay] += cost; r.base[pay] += cost; p.won[pay] += sum - cost; r.won[pay] += sum - cost;
+    const pay = d.pay === 'steam' ? 'steam' : 'real', steam = pay === 'steam', sum = d.item ? d.price * d.qty : 0, worth = steam ? face * sum : sum;
+    let p = null; if (d.item) { p = r.pos.get(d.item); if (!p) r.pos.set(d.item, p = { qty: 0, left: csTwo(), face: 0, real: 0, out: csTwo(), got: csTwo(), sold: 0, base: 0, dirty: 0, clean: 0, last: '' }); }
+    if (d.kind === 'topup') { r.steam += d.steam; pool.sum += d.steam; pool.cost += d.real; r.out += d.real; }
+    else if (d.kind === 'cashout') { const gain = d.real - take(d.steam); r.steam -= d.steam; r.got += d.real; r.clean += gain; r.exit += gain; }
+    else if (d.kind === 'spend') { take(d.steam); r.steam -= d.steam; r.games += d.steam; }
+    else if (d.kind === 'fix') {
+      r.steam += d.steam; const now = Math.max(0, r.steam);
+      if (pool.sum > now) take(pool.sum - now); else { pool.cost += face * (now - pool.sum); pool.sum = now; }
+    } else if (d.kind === 'buy') {
+      p.real += steam ? take(sum) : sum; p.face += worth; p.qty += d.qty; p.left[pay] += sum; p.out[pay] += sum; p.last = d.date;
+      if (!steam) r.out += sum;
+    } else if (d.qty > p.qty) { r.short = r.short || d; continue; }
+    else {
+      const part = d.qty / p.qty, cost = p.face * part, real = p.real * part, gain = worth - cost;
+      p.qty -= d.qty; p.face -= cost; p.real -= real; for (const k of ['real', 'steam']) p.left[k] -= p.left[k] * part;
+      if (!p.qty) { p.face = p.real = 0; p.left = csTwo(); }
+      p.got[pay] += sum; p.sold += d.qty; p.base += cost; p.dirty += gain; r.sales[pay] += sum; r.base += cost; r.dirty += gain; r.gains.set(d.id, gain);
+      if (steam) { pool.sum += sum; pool.cost += real; } else { r.got += sum; p.clean += sum - real; r.clean += sum - real; }
     }
     // Давняя сделка за Steam сегодняшний баланс не меняет: деньги пришли и ушли в тот же день.
-    if (p && pay === 'steam' && !d.past) r.steam += d.kind === 'buy' ? -sum : sum;
+    if (p && steam && !d.past) r.steam += d.kind === 'buy' ? -sum : sum;
+    const now = { date: d.date, out: r.out, got: r.got, dirty: r.dirty, clean: r.clean }, was = r.days[r.days.length - 1];
+    if (was && was.date === d.date) r.days[r.days.length - 1] = now;
+    else if (['out', 'got', 'dirty', 'clean'].some(k => now[k] !== (was ? was[k] : 0))) r.days.push(now);
   }
   return r;
 }
@@ -80,31 +93,22 @@ function csPortfolio() {
   return csMemo.value;
 }
 function csCount() {
-  const c = csCalc(), m = csMode(), rows = [], done = [];
+  const c = csCalc(), rows = [], done = [];
   for (const [id, p] of c.pos) {
-    const row = { item: csItem(id), qty: p.qty, left: p.left, cost: p.left.real + p.left.steam, last: p.last, sold: p.sold[m], won: p.won[m], base: p.base[m] };
+    const row = { item: csItem(id), qty: p.qty, left: p.left, cost: p.face, last: p.last, sold: p.sold, got: p.got, base: p.base, dirty: p.dirty, clean: p.clean };
     if (p.qty) rows.push(row);
-    if (row.sold) done.push(row);
+    if (p.sold) done.push(row);
   }
-  rows.sort((a, b) => b.cost - a.cost); done.sort((a, b) => b.won - a.won);
-  // В разделе видно только то, что куплено за выбранные деньги. Доставшееся бесплатно стоит рядом с реальными.
-  const mine = rows.filter(x => x.left[m] > 0 || (!x.cost && m === 'real')).sort((a, b) => b.left[m] - a.left[m]);
-  return { ...c, rows, mine, done, spent: c.out[m], back: c.got[m], profit: c.got[m] - c.out[m], earned: c.won[m], sales: c.base[m], left: mine.reduce((s, x) => s + x.qty, 0) };
+  rows.sort((a, b) => b.cost - a.cost); done.sort((a, b) => b.dirty - a.dirty);
+  return { ...c, rows, done, left: rows.reduce((s, x) => s + x.qty, 0), sold: done.reduce((s, x) => s + x.sold, 0) };
 }
 // Кошелёк «Кс»: сколько настоящих денег вложено и ещё не вернулось.
-const csValue = () => { const p = csPortfolio(); return whole(Math.max(0, p.out.real - p.got.real)); };
+const csValue = () => { const p = csPortfolio(); return whole(Math.max(0, p.out - p.got)); };
 const csHeld = () => csPortfolio().rows;
-// Нарастающим итогом по дням, когда были сделки.
+// Нарастающим итогом по дням, когда что-то менялось. С датой: только то, что набралось начиная с неё.
 function csFlow(from = '') {
-  const m = csMode(), days = new Map();
-  for (const d of csOrder(S.cs.deals)) {
-    const sum = d.item && d.pay === m ? d.price * d.qty : 0, real = m === 'real' ? d.real || 0 : 0;
-    const out = d.kind === 'buy' ? sum : d.kind === 'topup' ? real : 0, got = d.kind === 'sell' ? sum : d.kind === 'cashout' ? real : 0;
-    if (d.date < from || (!out && !got)) continue;
-    const x = days.get(d.date) || { out: 0, got: 0 }; x.out += out; x.got += got; days.set(d.date, x);
-  }
-  let out = 0, got = 0;
-  return [...days].map(([date, x]) => ({ date, out: out += x.out, got: got += x.got }));
+  const days = csPortfolio().days, i = days.findIndex(x => x.date >= from), was = i > 0 ? days[i - 1] : { out: 0, got: 0, dirty: 0, clean: 0 };
+  return i < 0 ? [] : days.slice(i).map(x => ({ date: x.date, out: x.out - was.out, got: x.got - was.got, dirty: x.dirty - was.dirty, clean: x.clean - was.clean }));
 }
 
 // ---------- картинки
@@ -122,9 +126,9 @@ function csName(item) {
 const REEL_STEP = 116, REEL_SPEED = 15;
 let reel = null, reelSpun = false;
 // Останавливается на самой удачной продаже, а пока продаж нет, на самой крупной покупке.
-const csStar = p => (p.done.length && p.done[0].won > 0 ? p.done[0] : p.mine[0]);
+const csStar = p => (p.done.length && p.done[0].dirty > 0 ? p.done[0] : p.rows[0]);
 function csReel() {
-  const p = csPortfolio(), all = p.mine.concat(p.done.filter(x => !p.mine.includes(x))), list = all.slice(0, 24), star = csStar(p), at = star ? all.findIndex(x => x.item.id === star.item.id) : -1;
+  const p = csPortfolio(), all = p.rows.concat(p.done.filter(x => !x.qty)), list = all.slice(0, 24), star = csStar(p), at = star ? all.findIndex(x => x.item.id === star.item.id) : -1;
   if (at >= 24) list.splice(6, 1, all[at]);
   return list;
 }
@@ -184,16 +188,16 @@ function renderCs() {
   const head = `<div class="cs-glow" aria-hidden="true" style="${motionClock()};--glow:conic-gradient(from 215deg at 50% 60%, ${spread.concat(spread[0]).join(', ')})"></div>
     <div class="pnav cs-top"><h1>Инвестиции <span>в кс</span></h1></div>`;
   if (empty) return `<div id="view" class="cs">${head}${reelHtml([])}
-    <div class="cs-empty"><b>Сделок пока нет</b><p class="muted">Запишите покупку или загрузите сделки из файла. Настоящие деньги и баланс Steam считаются отдельно.</p>
+    <div class="cs-empty"><b>Сделок пока нет</b><p class="muted">Запишите покупку или загрузите сделки из файла. Профит посчитается сам: отдельно вместе со Steam и отдельно реальными деньгами.</p>
     <div class="stack"><button type="button" class="btn primary" data-act="cs-add" data-v="buy">Записать покупку</button><button type="button" class="btn" data-act="cs-file">Загрузить сделки из файла</button><button type="button" class="btn" data-act="cs-add" data-v="topup">Записать пополнение Steam</button><button type="button" class="btn link" data-act="cs-balance">Указать баланс Steam</button></div></div>${csImportNote()}</div>`;
-  const text = csSum(p.profit, true), star = csStar(p);
-  const left = p.left ? `ещё не продано ${NF0.format(p.left)} шт` : p.sales > 0 ? `всё продано, ${pct(p.earned / p.sales)}` : '';
-  return `<div id="view" class="cs${inSteam() ? ' in-steam' : ''}">${head}
-    ${csSeg('cs-unit', S.cs.unit, [['real', 'Реальные деньги'], ['steam', 'Steam']], 'Какие деньги считать')}
-    <div class="result cs-total"><span>Профит</span><b style="--length:${text.length}">${esc(text)}</b>${left ? `<em>${left}</em>` : ''}</div>
-    ${inSteam() ? `<button type="button" class="cs-pill" data-act="cs-balance">На балансе ${steamMark(p.steam)}${ico('pencil', 13)}</button>` : ''}
+  const star = csStar(p), long = Math.max(csSum(p.dirty, true).length, csSum(p.clean, true).length);
+  const win = (k, name, sub) => `<div style="--line-tone:${CS_TONE[k]}"><span>${name}</span><b class="${csTone(p[k])}">${csSum(p[k], true)}</b><small>${sub}</small></div>`;
+  return `<div id="view" class="cs">${head}
+    <div class="cs-wins" style="--length:${long}">${win('dirty', 'Грязный профит', 'вместе со Steam')}${win('clean', 'Чистый профит', 'реальными деньгами')}</div>
+    <p class="cs-count">${p.sold ? `Продано ${NF0.format(p.sold)} шт${p.left ? `, лежит ещё ${NF0.format(p.left)} шт` : ''}` : 'Профит появится после первой продажи'}</p>
+    ${S.cs.deals.some(d => !d.item || d.pay === 'steam') ? `<button type="button" class="cs-pill" data-act="cs-balance">На балансе Steam ${steamMark(p.steam)}${ico('pencil', 13)}</button>` : ''}
     ${reelHtml(csReel())}
-    <p class="cs-best">${!star ? '' : star.won > 0 && star === p.done[0] ? `Лучшая продажа: ${esc(csName(star.item).name)}, <b class="pos">${csSum(star.won, true)}</b>` : `Больше всего потрачено: ${esc(csName(star.item).name)}, <b>${csBoth(star.left.real, star.left.steam)}</b>`}</p>
+    <p class="cs-best">${!star ? '' : star.dirty > 0 && star === p.done[0] ? `Лучшая продажа: ${esc(csName(star.item).name)}, <b class="pos">${csSum(star.dirty, true)}</b>` : `Больше всего потрачено: ${esc(csName(star.item).name)}, <b>${csBoth(star.left.real, star.left.steam)}</b>`}</p>
     ${csChartPanel()}
     ${csSeg('cs-view', view, [['items', 'Предметы'], ['stats', 'Аналитика'], ['deals', 'Сделки']], 'Раздел')}
     <div class="cs-body">${{ items: csItems, stats: csStats, deals: csDeals }[view](p)}</div>
@@ -201,8 +205,8 @@ function renderCs() {
 }
 
 function csItems(p) {
-  if (!p.mine.length) return `<p class="muted cs-gap">${inSteam() ? 'Предметов, купленных за баланс Steam, сейчас нет.' : 'Всё продано или ещё ничего не куплено.'}</p>${csSold(p)}`;
-  const rows = S.csSort === 'new' ? p.mine.slice().sort((a, b) => b.last.localeCompare(a.last)) : p.mine;
+  if (!p.rows.length) return `<p class="muted cs-gap">Всё продано или ещё ничего не куплено.</p>${csSold(p)}`;
+  const rows = S.csSort === 'new' ? p.rows.slice().sort((a, b) => b.last.localeCompare(a.last)) : p.rows;
   return `<div class="panel-head cs-gap"><div class="heading"><h2>${NF0.format(p.left)} шт</h2><span>куплено и не продано</span></div>
       <button type="button" class="btn link" data-act="cs-sort">${S.csSort === 'new' ? 'Сначала новые' : 'По сумме'}</button></div>
     ${csMore(rows, 'items', csItemRow)}${csSold(p)}`;
@@ -223,53 +227,63 @@ function csItemRow(x) {
 }
 function csSold(p) {
   if (!p.done.length) return '';
-  return `<details class="hidden-cats"><summary>Продано: ${csSum(p.earned, true)}</summary>${p.done.map(x => {
+  return `<details class="hidden-cats"><summary>Продано: ${csSum(p.dirty, true)}</summary>${p.done.map(x => {
     const { name, wear } = csName(x.item);
-    return `<button type="button" class="item" data-act="cs-item" data-id="${esc(x.item.id)}">${csTile(x.item)}<span class="what"><b>${esc(name)}</b><span>${[wear, `${NF0.format(x.sold)} шт за ${csSum(x.won + x.base)}`].filter(Boolean).join(', ')}</span></span><span class="sum ${csTone(x.won)}">${csSum(x.won, true)}<small>${x.base > 0 ? pct(x.won / x.base) : ''}</small></span></button>`;
+    return `<button type="button" class="item" data-act="cs-item" data-id="${esc(x.item.id)}">${csTile(x.item)}<span class="what"><b>${esc(name)}</b><span>${[wear, `${NF0.format(x.sold)} шт за ${csBoth(x.got.real, x.got.steam)}`].filter(Boolean).join(', ')}</span></span><span class="sum ${csTone(x.dirty)}">${csSum(x.dirty, true)}<small>${x.base > 0 ? pct(x.dirty / x.base) : ''}</small></span></button>`;
   }).join('')}</details>`;
 }
 
-// ---------- график: потрачено, выведено, профит
-const csLines = () => [['out', 'Потрачено', 'var(--negative)'], ['got', inSteam() ? 'Получено' : 'Выведено', 'var(--mint)'], ['win', 'Профит', '#F5BD51']];
+// ---------- график: сверху профит, под ним потрачено и выведено. Шкалы разные: покупок на сотни тысяч, а профит
+// с одной продажи бывает в сотню рублей, и на общей шкале его не видно.
+const CS_TONE = { dirty: '#F5BD51', clean: 'var(--mint)', out: 'var(--negative)', got: '#A593FF' };
+const CS_PLOTS = [[['dirty', 'Грязный профит'], ['clean', 'Чистый профит']], [['out', 'Потрачено'], ['got', 'Выведено']]];
 const CS_SPANS = [['90', '3 месяца', 'За 3 месяца'], ['365', 'Год', 'За год'], ['0', 'Всё время', 'За всё время']];
 let csDrawn = { key: '', at: 0 };
-function csReadout(when, out, got) {
-  const v = { out, got, win: got - out };
-  return `<small>${when}</small>${csLines().map(([k, n, color]) => `<span style="--line-tone:${color}"><i>${n}</i><b>${csSum(v[k], k === 'win')}</b></span>`).join('')}`;
-}
+const csReadout = (i, v) => CS_PLOTS[i].map(([k, n]) => `<span style="--line-tone:${CS_TONE[k]}"><i>${n}</i><b>${csSum(v[k], !i)}</b></span>`).join('');
 function csChartPanel() {
-  const first = csOrder(S.cs.deals)[0].date, long = daysBetween(first, today()) > 90, span = long ? S.csSpan : '0', from = +span ? addDays(today(), -span) : first;
-  const points = csFlow(+span ? from : ''), last = points[points.length - 1], when = CS_SPANS.find(x => x[0] === span)[2];
-  return `<section class="panel cs-side"><div class="cs-readout" id="csReadout">${csReadout(when, last ? last.out : 0, last ? last.got : 0)}</div>
-    ${last ? csChart(points, points[0].date < from ? points[0].date : from) : `<p class="muted cs-none">${+span ? 'За этот период сделок не было.' : 'За баланс Steam пока ничего не куплено.'}</p>`}
+  const first = csOrder(S.cs.deals)[0].date, long = daysBetween(first, today()) > 90, span = long ? S.csSpan : '0', from = +span ? addDays(today(), -span) : first, end = today();
+  const points = csFlow(+span ? from : ''), last = points[points.length - 1] || { out: 0, got: 0, dirty: 0, clean: 0 }, days = Math.max(1, daysBetween(from, end));
+  const label = d => (days > 330 ? `${MONTHS_SHORT[mIdx(d)]} ${d.slice(0, 4)}` : `${D(d).getDate()} ${MONTHS_SHORT[mIdx(d)]}`);
+  const key = [from, S.cs.deals.length].join(), now = performance.now(); if (csDrawn.key !== key) csDrawn = { key, at: now };
+  const late = Math.round(now - csDrawn.at), live = CS_PLOTS.map(l => points.some(q => l.some(([k]) => Math.abs(q[k]) > .5)));
+  return `<section class="panel cs-side"><div class="cs-plots${late < 1200 ? ' draw' : ''}" style="--late:-${late}ms" data-points="${esc(JSON.stringify(points.map(q => [daysBetween(from, q.date), q.dirty, q.clean, q.out, q.got])))}" data-from="${from}" data-days="${days}">
+      <small id="csWhen">${CS_SPANS.find(x => x[0] === span)[2]}</small>
+      ${CS_PLOTS.map((l, i) => `<div class="cs-readout">${csReadout(i, last)}</div>${live[i] ? csPlot(i, points, from, days) : i ? '' : `<p class="muted cs-none">${+span ? 'За этот период ничего не продано.' : 'Линии появятся после первой продажи.'}</p>`}`).join('')}
+      ${live.some(Boolean) ? `<div class="cs-axis">${from < end ? `<span>${label(from)}</span>` : ''}${days > 20 ? `<span>${label(addDays(from, Math.round(days / 2)))}</span>` : ''}<span>${label(end)}</span></div>` : ''}</div>
     ${long ? csSeg('cs-span', span, CS_SPANS, 'Период графика') : ''}</section>`;
 }
 // Ступеньки: между сделками суммы не меняются.
-function csChart(points, from) {
-  const W = 340, H = 196, top = 10, base = H - 20, end = today(), days = Math.max(1, daysBetween(from, end)), f = v => v.toFixed(1);
-  const all = points.map(q => ({ ...q, win: q.got - q.out })), max = Math.max(1, ...all.map(q => Math.max(q.out, q.got, q.win))), min = Math.min(0, ...all.map(q => q.win));
-  const x = d => daysBetween(from, d) / days * W, y = v => base - (v - min) / (max - min) * (base - top), lines = csLines();
-  const path = k => `M0 ${f(y(0))}${all.map(q => `H${f(x(q.date))}V${f(y(q[k]))}`).join('')}H${W}`, last = all[all.length - 1];
-  const label = d => (days > 330 ? `${MONTHS_SHORT[mIdx(d)]} ${d.slice(0, 4)}` : `${D(d).getDate()} ${MONTHS_SHORT[mIdx(d)]}`), mid = addDays(from, Math.round(days / 2));
-  const key = [S.cs.unit, from, S.cs.deals.length].join(), now = performance.now(); if (csDrawn.key !== key) csDrawn = { key, at: now };
-  const late = Math.round(now - csDrawn.at), data = [[from, 0, 0, 0, y(0), y(0), y(0)]].concat(all.map(q => [q.date, q.out, q.got, +f(x(q.date)), +f(y(q.out)), +f(y(q.got)), +f(y(q.win))]));
-  return `<svg class="chart cs-chart${late < 1200 ? ' draw' : ''}" style="--late:-${late}ms" viewBox="0 0 ${W} ${H}" data-points="${esc(JSON.stringify(data))}" data-from="${from}" data-days="${days}" role="img" aria-label="${lines.map(([k, n]) => `${n}: ${csSum(last[k], k === 'win')}`).join(', ')}">
-    <defs>${lines.map(([k, , color]) => `<linearGradient id="csFill-${k}" gradientUnits="userSpaceOnUse" x1="0" y1="${f(y(k === 'win' ? min : max))}" x2="0" y2="${f(y(0))}"><stop offset="0" stop-color="${color}" stop-opacity=".26"/><stop offset="1" stop-color="${color}" stop-opacity="0"/></linearGradient>`).join('')}</defs>
-    <path d="M0 ${f(y(max))}H${W}" stroke="var(--line)" stroke-dasharray="3 5"/>${min < 0 ? `<path d="M0 ${f(y(min))}H${W}" stroke="var(--line)" stroke-dasharray="3 5"/>` : ''}
-    ${lines.map(([k]) => `<path class="area" d="${path(k)}V${f(y(0))}H0Z" fill="url(#csFill-${k})"/>`).join('')}
-    <path d="M0 ${f(y(0))}H${W}" stroke="var(--ink2)" opacity=".45"/>
-    ${lines.map(([k, , color]) => `<path class="glowline" pathLength="1" d="${path(k)}" fill="none" stroke="${color}" stroke-width="6" stroke-linejoin="round" opacity=".32"/><path class="wire" pathLength="1" d="${path(k)}" fill="none" stroke="${color}" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>`).join('')}
-    <g class="probe"><path d="M${W} ${top}V${base}" stroke="var(--ink2)" opacity=".5"/>${lines.map(([k, , color]) => `<circle cx="${W}" cy="${f(y(last[k]))}" r="4.2" fill="${color}" stroke="var(--card)" stroke-width="2"/>`).join('')}</g>
-    ${from < end ? `<text x="0" y="${H - 4}">${label(from)}</text>` : ''}${days > 20 ? `<text x="${W / 2}" y="${H - 4}" text-anchor="middle">${label(mid)}</text>` : ''}<text x="${W}" y="${H - 4}" text-anchor="end">${label(end)}</text>
+// Справа от сегодняшнего дня оставлена полоска, чтобы сегодняшняя продажа не сливалась с краем.
+const CS_W = 340, CS_TODAY = 322, CS_TOP = 16;
+function csPlot(i, points, from, days) {
+  const lines = CS_PLOTS[i], keys = lines.map(l => l[0]), H = i ? 92 : 158, base = H - 6, f = v => v.toFixed(1);
+  const max = Math.max(0, ...points.flatMap(q => keys.map(k => q[k]))), min = Math.min(0, ...points.flatMap(q => keys.map(k => q[k])));
+  const x = d => daysBetween(from, d) / days * CS_TODAY, y = v => base - (v - min) / (max - min || 1) * (base - CS_TOP);
+  const path = k => `M0 ${f(y(0))}${points.map(q => `H${f(x(q.date))}V${f(y(q[k]))}`).join('')}H${CS_W}`, last = points[points.length - 1];
+  const edge = v => `<path d="M0 ${f(y(v))}H${CS_W}" stroke="var(--line)" stroke-dasharray="3 5"/><text x="0" y="${f(v < 0 ? y(v) - 4 : y(v) - 5)}">${csSum(v, !i)}</text>`;
+  const sales = i ? [] : points.filter((q, n) => Math.abs(q.dirty - (n ? points[n - 1].dirty : 0)) > .5);
+  return `<svg class="chart cs-chart" viewBox="0 0 ${CS_W} ${H}" data-min="${min}" data-max="${max}" role="img" aria-label="${lines.map(([k, n]) => `${n}: ${csSum(last[k], !i)}`).join(', ')}">
+    <defs>${keys.map(k => `<linearGradient id="csFill-${k}" gradientUnits="userSpaceOnUse" x1="0" y1="${f(y(max > 0 ? max : min))}" x2="0" y2="${f(y(0))}"><stop offset="0" stop-color="${CS_TONE[k]}" stop-opacity=".24"/><stop offset="1" stop-color="${CS_TONE[k]}" stop-opacity="0"/></linearGradient>`).join('')}</defs>
+    ${max > 0 ? edge(max) : ''}${min < 0 ? edge(min) : ''}
+    ${keys.map(k => `<path class="area" d="${path(k)}V${f(y(0))}H0Z" fill="url(#csFill-${k})"/>`).join('')}
+    <path d="M0 ${f(y(0))}H${CS_W}" stroke="var(--ink2)" opacity=".45"/>
+    ${keys.map(k => `<path class="glowline" pathLength="1" d="${path(k)}" fill="none" stroke="${CS_TONE[k]}" stroke-width="7" stroke-linejoin="round" opacity=".3"/>`).join('')}
+    ${keys.map(k => `<path class="wire" pathLength="1" d="${path(k)}" fill="none" stroke="${CS_TONE[k]}" stroke-width="${k === 'dirty' ? 5.2 : 2.2}" stroke-linejoin="round" stroke-linecap="round"/>`).join('')}
+    ${sales.length <= 40 ? `<g class="area">${sales.map(q => `<circle cx="${f(x(q.date))}" cy="${f(y(q.dirty))}" r="3" fill="${CS_TONE.dirty}" stroke="var(--card)" stroke-width="1.4"/>`).join('')}</g>` : ''}
+    <g class="probe"><path d="M${CS_W} 0V${H}" stroke="var(--ink2)" opacity=".5"/>${keys.map(k => `<circle cx="${CS_W}" cy="${f(y(last[k]))}" r="4.2" fill="${CS_TONE[k]}" stroke="var(--card)" stroke-width="2"/>`).join('')}</g>
   </svg>`;
 }
 function csProbe(e) {
   const svg = e.target.closest && e.target.closest('.cs-chart'); if (!svg || (e.type === 'pointermove' && e.pointerType === 'touch' && !e.isPrimary)) return;
-  const pts = JSON.parse(svg.dataset.points), r = svg.getBoundingClientRect(), days = +svg.dataset.days, day = Math.round(Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * days);
-  const x = day / days * 340, at = pts.reduce((a, q) => (q[3] <= x + .1 ? q : a), pts[0]), g = $('.probe', svg), date = addDays(svg.dataset.from, day);
-  g.firstElementChild.setAttribute('d', `M${x.toFixed(1)} 10V176`);
-  [...g.children].slice(1).forEach((c, i) => { c.setAttribute('cx', x.toFixed(1)); c.setAttribute('cy', at[4 + i]); });
-  $('#csReadout').innerHTML = csReadout(`На ${D(date).getDate()} ${MONTHS_GEN[mIdx(date)]} ${date.slice(0, 4)}`, at[1], at[2]);
+  const box = svg.closest('.cs-plots'), pts = JSON.parse(box.dataset.points), r = svg.getBoundingClientRect(), days = +box.dataset.days, day = Math.round(Math.max(0, Math.min(1, (e.clientX - r.left) / r.width * CS_W / CS_TODAY)) * days);
+  const q = pts.reduce((a, x) => (x[0] <= day ? x : a), [0, 0, 0, 0, 0]), at = { dirty: q[1], clean: q[2], out: q[3], got: q[4] }, date = addDays(box.dataset.from, day), x = day < days ? (day / days * CS_TODAY).toFixed(1) : CS_W;
+  box.querySelectorAll('.cs-readout').forEach((el, i) => { el.innerHTML = csReadout(i, at); });
+  box.querySelectorAll('.cs-chart').forEach(s => {
+    const H = s.viewBox.baseVal.height, min = +s.dataset.min, max = +s.dataset.max, [line, ...dots] = $('.probe', s).children, i = H > 100 ? 0 : 1;
+    line.setAttribute('d', `M${x} 0V${H}`);
+    dots.forEach((c, n) => { c.setAttribute('cx', x); c.setAttribute('cy', (H - 6 - (at[CS_PLOTS[i][n][0]] - min) / (max - min || 1) * (H - 6 - CS_TOP)).toFixed(1)); });
+  });
+  $('#csWhen').textContent = `На ${D(date).getDate()} ${MONTHS_GEN[mIdx(date)]} ${date.slice(0, 4)}`;
 }
 document.addEventListener('pointerdown', csProbe, { passive: true });
 document.addEventListener('pointermove', csProbe, { passive: true });
@@ -277,25 +291,25 @@ document.addEventListener('pointermove', csProbe, { passive: true });
 // ---------- аналитика
 function csStats(p) {
   const part = (n, sub, v, plus, last) => `<div class="cs-part${last ? ' total' : ''}"><span class="what"><b>${n}</b>${sub ? `<span>${sub}</span>` : ''}</span><span class="sum ${plus ? csTone(v) : ''}">${csSum(v, plus)}</span></div>`;
-  const count = p.done.reduce((s, x) => s + x.sold, 0);
-  const sold = p.done.length ? `<section class="panel"><h2>Что уже продано</h2>${part('Продано', `${NF0.format(count)} шт`, p.earned + p.sales)}${part('Стоило при покупке', 'по средней цене', p.sales)}${part('Заработано', p.sales > 0 ? pct(p.earned / p.sales) : '', p.earned, true, true)}
-      ${p.cross[csMode()] ? `<p class="muted">Часть куплена за другие деньги, пересчёт: ${NF2.format(S.cs.rate * 100).replace(',00', '')}\u00a0${esc(S.meta.currency)} за 100\u00a0${esc(csCur())} в Steam. <button type="button" class="inline" data-act="cs-rate">Изменить</button></p>` : ''}</section>` : '';
-  return sold + csMix() + (inSteam() && p.games ? `<p class="muted cs-gap">На игры и прочее в Steam ушло ${steamMark(p.games)}, в профит это не входит.</p>` : '');
+  const sold = p.done.length || p.exit ? `<section class="panel"><h2>Откуда профит</h2>${p.sales.real || !p.sales.steam ? part('Продано за реальные', '', p.sales.real) : ''}${p.sales.steam ? part('Продано в Steam', '', csFace() * p.sales.steam) : ''}${part('Стоило при покупке', 'по средней цене', p.base)}
+      ${part('Грязный профит', p.base > 0 ? pct(p.dirty / p.base) : '', p.dirty, true, true)}${part('Чистый профит', p.exit ? `из него вывод из Steam ${csSum(p.exit, true)}` : 'дошло до реальных денег', p.clean, true, true)}
+      ${p.sales.steam || p.exit ? '<p class="muted">Деньги из Steam попадают в чистый, когда они выведены или когда за реальные продано то, что на них куплено.</p>' : ''}</section>` : '';
+  return sold + csMix() + (p.games ? `<p class="muted cs-gap">На игры и прочее в Steam ушло ${steamMark(p.games)}, в профит это не входит.</p>` : '');
 }
 function csMix() {
-  const by = new Map(), sets = S.csMix === 'set', m = csMode();
+  const by = new Map(), sets = S.csMix === 'set', face = csFace();
   for (const d of S.cs.deals) {
-    const item = d.item && csItem(d.item), v = d.kind === 'buy' && d.pay === m ? d.price * d.qty : d.kind === 'topup' && m === 'real' ? d.real : 0; if (!v) continue;
-    const key = !item ? 'Пополнения Steam' : sets ? item.set || CS_TYPES[item.type][0] : CS_TYPES[item.type][0], tone = item ? csColor(item) : '#629CFB';
-    const g = by.get(key) || { key, value: 0, qty: 0, tones: new Map(), icon: item ? CS_TYPES[item.type][1] : 'gamepad-2' };
-    g.value += v; g.qty += d.qty || 0; g.tones.set(tone, (g.tones.get(tone) || 0) + v); by.set(key, g);
+    if (d.kind !== 'buy' || !d.price) continue;
+    const item = csItem(d.item), v = d.price * d.qty * (d.pay === 'steam' ? face : 1), key = sets ? item.set || CS_TYPES[item.type][0] : CS_TYPES[item.type][0], tone = csColor(item);
+    const g = by.get(key) || { key, value: 0, qty: 0, tones: new Map(), icon: CS_TYPES[item.type][1] };
+    g.value += v; g.qty += d.qty; g.tones.set(tone, (g.tones.get(tone) || 0) + v); by.set(key, g);
   }
-  if (!by.size) return '<p class="muted cs-gap">Покупок за эти деньги пока нет.</p>';
+  if (!by.size) return '';
   let list = [...by.values()].sort((a, b) => b.value - a.value); const all = list.reduce((s, x) => s + x.value, 0) || 1;
   if (list.length > 13) { const rest = list.slice(12), add = k => rest.reduce((s, x) => s + x[k], 0); list = list.slice(0, 12).concat({ key: `Остальные: ${rest.length}`, value: add('value'), qty: add('qty'), icon: CS_TYPES[10][1], tones: new Map([['#939CAF', 1]]) }); }
   const color = g => [...g.tones].sort((a, b) => b[1] - a[1])[0][0];
   const title = k => k.replace(/^The /, '').replace(/ Collection$/, '');
-  return `<section class="breakdown cs-gap"><h2>На что потрачено</h2>${csSeg('cs-mix', S.csMix, [['type', 'По типу'], ['set', 'По коллекции']], 'Как разбить')}
+  return `<section class="breakdown cs-gap"><h2>Что куплено</h2>${csSeg('cs-mix', S.csMix, [['type', 'По типу'], ['set', 'По коллекции']], 'Как разбить')}
     <div class="cs-stack" aria-hidden="true">${list.map(g => `<i style="flex-grow:${(g.value / all).toFixed(4)};--tone:${color(g)}"></i>`).join('')}</div>
     ${list.map(g => `<div class="item"><span class="chip" style="--tone:${color(g)}">${ico(g.icon, 21, 1.8)}</span>
       <span class="what"><b>${esc(title(g.key))}</b><span>${share(g.value, all)}%${g.qty ? `, ${NF0.format(g.qty)} шт` : ''}</span><span class="bar"><i style="width:${(g.value / all * 100).toFixed(2)}%;background:${color(g)}"></i></span></span>
@@ -311,6 +325,7 @@ function csDealRow(d) {
     const { name, wear } = csName(item), out = d.kind === 'buy';
     title = name; pic = csTile(item); sub = [CS_DEALS[d.kind].toLowerCase(), wear, `${NF0.format(d.qty)} шт`, wallet].filter(Boolean).join(', ');
     right = !sum ? 'бесплатно' : d.pay === 'steam' ? steamMark(out ? -sum : sum, true) : `<span class="${out ? '' : 'pos'}">${money(out ? -sum : sum, true)}</span>`;
+    const gain = csPortfolio().gains.get(d.id); if (gain !== undefined) right += `<small class="${csTone(gain)}">профит ${csSum(gain, true)}</small>`;
   } else if (d.kind === 'topup') { pic = icon('plus', '#629CFB'); right = steamMark(d.steam, true) + `<small>за ${money(d.real)}</small>`; }
   else if (d.kind === 'cashout') { pic = icon('banknote', '#37CE99'); right = `<span class="pos">${money(d.real, true)}</span><small>${steamMark(-d.steam, true)}</small>`; }
   else { pic = icon(d.kind === 'spend' ? 'gamepad-2' : 'pencil', '#86ACC5'); right = steamMark(d.kind === 'spend' ? -d.steam : d.steam, true); }
@@ -499,7 +514,8 @@ async function csSubmit() {
   }
   try { await csSave(d, items); } catch (e) { return err(e?.message || 'Не удалось сохранить.'); }
   if (d.acc && S.meta.lastAcc !== d.acc) { S.meta.lastAcc = d.acc; await saveMeta(); }
-  closeSheet(); render(); toast(F.id ? 'Изменения сохранены' : 'Сделка записана');
+  closeSheet(); render(); const gain = csPortfolio().gains.get(d.id);
+  toast(F.id ? 'Изменения сохранены' : gain === undefined ? 'Сделка записана' : `Продажа записана, профит ${csSum(gain, true)}`);
 }
 async function csDelete(id) {
   const deal = S.cs.deals.find(x => x.id === id); if (!deal) return;
@@ -520,9 +536,9 @@ function csDealSheet(id) {
 function csItemSheet(id) {
   const item = csItem(id), p = csPortfolio(), x = p.rows.find(r => r.item.id === id), flow = p.pos.get(id); if (!flow) return closeSheet();
   S.form = { cs: true, item: id };
-  const { out, got, won, sold } = flow, count = sold.real + sold.steam, tone = v => csTone(v.real || v.steam), each = x ? csEach(x) : '';
+  const { out, got, sold, dirty, clean } = flow, each = x ? csEach(x) : '', win = v => `<i class="${csTone(v)}">${csSum(v, true)}</i>`;
   const facts = [['Потрачено', csBoth(out.real, out.steam)]];
-  if (count) facts.push([got.real || !got.steam ? 'Выведено' : 'Получено', csBoth(got.real, got.steam)], ['Профит', csBoth(got.real - out.real, got.steam - out.steam, true)], [`Заработано на ${NF0.format(count)} шт`, `<i class="${tone(won)}">${csBoth(won.real, won.steam, true)}</i>`]);
+  if (sold) facts.push([`Продано ${NF0.format(sold)} шт за`, csBoth(got.real, got.steam)], ['Грязный профит', win(dirty)], ['Чистый профит', win(clean)]);
   if (x) facts.push(['Осталось', `${NF0.format(x.qty)} шт`]);
   if (each) facts.push(['Средняя покупка', each]);
   openSheet(`${sheetHead(esc(csName(item).name))}<div class="cs-item" style="--tone:${csColor(item)}">
@@ -541,15 +557,15 @@ function csBalanceSheet() {
     <label class="amount"><span class="sr">Сейчас на балансе</span><input name="bal" inputmode="decimal" autocomplete="off" placeholder="0" value="${S.cs.deals.length ? esc(amountText(c.steam)) : ''}"><span>${esc(csCur())}</span></label>
     <p class="muted cs-tip">Впишите, сколько на балансе на самом деле.</p>
     ${S.cs.deals.length ? csChips('Откуда разница', 'cs-why', 'fix', [['fix', 'Просто сверить', 'check'], ['spend', 'Игры и прочее', 'gamepad-2']]) : ''}
-    <p class="err" id="csErr" role="alert"></p><div class="actions"><button type="submit" class="btn primary">Сохранить</button></div>${S.cs.deals.length ? '<button type="button" class="btn link cs-all" data-act="cs-rate">Валюта и курс Steam</button>' : ''}</form>`, S.cs.deals.length ? null : 'input[name=bal]');
+    <p class="err" id="csErr" role="alert"></p><div class="actions"><button type="submit" class="btn primary">Сохранить</button></div>${S.cs.deals.length ? '<button type="button" class="btn link cs-all" data-act="cs-rate">Валюта Steam</button>' : ''}</form>`, S.cs.deals.length ? null : 'input[name=bal]');
 }
 function csRateSheet() {
   const out = S.cs.deals.filter(d => d.kind === 'cashout'), s = out.reduce((a, d) => a + d.steam, 0), r = out.reduce((a, d) => a + d.real, 0), own = s ? Math.round(r / s * 1000) / 10 : 0;
   S.form = { cs: true, cur: csCur() };
-  openSheet(`${sheetHead('Курс Steam')}<form id="csRate" novalidate><p class="muted cs-tip">Сколько настоящих денег остаётся на руках от 100 единиц в Steam. Нужен, только когда предмет куплен за одни деньги, а продан за другие.</p>
+  openSheet(`${sheetHead('Валюта Steam')}<form id="csRate" novalidate>${csChips('В чём кошелёк Steam', 'cs-cur', S.form.cur, CURRENCIES.map(c => [c, c]))}
+    <div id="csRateBox" ${S.form.cur === S.meta.currency ? 'hidden' : ''}><p class="muted cs-tip">Сколько стоят 100 единиц этой валюты в ваших деньгах. По этому курсу продажи в Steam входят в грязный профит.</p>
     <label class="amount"><span class="sr">Курс</span><input name="rate" inputmode="decimal" autocomplete="off" value="${esc(String(Math.round(S.cs.rate * 1e4) / 100).replace('.', ','))}"><span>${esc(S.meta.currency)} за 100</span></label>
-    ${own ? `<div class="chips" style="margin-bottom:14px"><button type="button" class="plain" data-act="cs-ownrate" data-v="${own}">По вашим выводам ${String(own).replace('.', ',')}</button></div>` : ''}
-    ${csChips('Валюта кошелька Steam', 'cs-cur', S.form.cur, CURRENCIES.map(c => [c, c]))}
+    ${own ? `<div class="chips" style="margin-bottom:14px"><button type="button" class="plain" data-act="cs-ownrate" data-v="${own}">По вашим выводам ${String(own).replace('.', ',')}</button></div>` : ''}</div>
     <p class="err" id="csErr" role="alert"></p><div class="actions"><button type="submit" class="btn primary">Сохранить</button></div></form>`);
 }
 // Старые расходы с категорией Steam можно отметить как пополнения. Сами записи не меняются.
@@ -573,7 +589,6 @@ async function csAct(act, v, id, b) {
   const F = S.form;
   switch (act) {
     case 'cs-tab': S.tab = 'cs'; render(); scroller.scrollTop = 0; break;
-    case 'cs-unit': if (S.cs.unit === v) break; S.cs = { ...S.cs, unit: v }; await db.put('meta', S.cs, 'cs'); render(); csFlip(); break;
     case 'cs-view': { S.csView = v; S.csAll = ''; const y = scroller.scrollTop; render(); scroller.scrollTop = y; break; }
     case 'cs-span': case 'cs-mix': case 'cs-sort': { if (act === 'cs-span') S.csSpan = v; else if (act === 'cs-mix') S.csMix = v; else S.csSort = S.csSort === 'new' ? 'value' : 'new'; const y = scroller.scrollTop; render(); scroller.scrollTop = y; break; }
     case 'cs-add': csSheet(v || 'buy'); break;
@@ -594,7 +609,7 @@ async function csAct(act, v, id, b) {
     case 'cs-why': F.why = v; pickInSheet('[data-act=cs-why]', v); break;
     case 'cs-rate': csRateSheet(); break;
     case 'cs-ownrate': $('#csRate').rate.value = v.replace('.', ','); break;
-    case 'cs-cur': F.cur = v; pickInSheet('[data-act=cs-cur]', v); break;
+    case 'cs-cur': F.cur = v; pickInSheet('[data-act=cs-cur]', v); $('#csRateBox').hidden = v === S.meta.currency; break;
     case 'cs-old': csOldSheet(); break;
     case 'cs-skip': S.cs = { ...S.cs, skipOld: true }; await db.put('meta', S.cs, 'cs'); closeSheet(); render(); break;
     case 'cs-csv': csCsv(); break;
@@ -619,8 +634,8 @@ async function csForm(f) {
     closeSheet(); render(); toast('Баланс Steam обновлён'); return;
   }
   if (f.id === 'csRate') {
-    const v = Number(f.rate.value.replace(/\s/g, '').replace(',', '.')); if (!(v > 0) || v > 1e5) return err('Введите число больше нуля, например 70.');
-    await csCommit({ ...S.cs, rate: v / 100, cur: S.form.cur === S.meta.currency ? null : S.form.cur }); closeSheet(); render(); csFlip(); return;
+    const same = S.form.cur === S.meta.currency, v = same ? S.cs.rate * 100 : Number(f.rate.value.replace(/\s/g, '').replace(',', '.')); if (!(v > 0) || v > 1e5) return err('Введите число больше нуля, например 70.');
+    await csCommit({ ...S.cs, rate: v / 100, cur: same ? null : S.form.cur }); closeSheet(); render(); return;
   }
   if (f.id === 'csOld') {
     const ids = new Set([...f.querySelectorAll('input[name=t]:checked')].map(x => x.value)); if (!ids.size) return closeSheet();
@@ -632,11 +647,6 @@ document.addEventListener('input', e => {
   const f = e.target.form; if (!f || f.id !== 'csForm') return;
   csRead(); if (e.target.name === 'q') csHits(); else csTotalLine();
 });
-// Смена валюты: число перелистывается, как табло.
-function csFlip() {
-  if (reduced.matches) return;
-  document.querySelectorAll('.cs-total b, .cs-total em').forEach((el, i) => el.animate([{ opacity: 0, translate: '0 10px', filter: 'blur(4px)' }, { opacity: 1, translate: '0 0', filter: 'blur(0)' }], { duration: 320, delay: 40 * i, fill: 'backwards', easing: 'cubic-bezier(.2, .7, .2, 1)' }));
-}
 // Смахнуть ленту: она крутится и останавливается на случайном предмете.
 let flick = null;
 document.addEventListener('touchstart', e => { const r = e.target.closest('.cs-reel'); flick = r ? e.touches[0].clientX : null; }, { passive: true });

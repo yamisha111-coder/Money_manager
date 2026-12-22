@@ -491,8 +491,7 @@ dialog.sheet::backdrop { background: #070C1B75; }
 .actions.two { grid-template-columns: auto 1fr; }
 
 /* Инвестиции в кс: реальные деньги зелёные, баланс Steam синий, везде одинаково */
-.cs { --side: var(--mint); position: relative; padding-top: calc(18px + env(safe-area-inset-top)); max-width: 580px; margin-inline: auto; }
-.cs.in-steam { --side: var(--blue); }
+.cs { position: relative; padding-top: calc(18px + env(safe-area-inset-top)); max-width: 580px; margin-inline: auto; }
 .cs .cs-top { margin-bottom: 12px; }
 .cs-glow {
   position: absolute; z-index: -1; pointer-events: none; top: -60px; left: 50%; width: 150vw; max-width: 1000px; height: 520px; transform: translateX(-50%);
@@ -501,9 +500,14 @@ dialog.sheet::backdrop { background: #070C1B75; }
 }
 .steam { color: var(--blue); display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 .steam .ic { opacity: .9; }
-.cs-total { margin: 20px 0 16px; }
-.cs-total b { font-size: min(13cqw, 50px, calc(164cqw / var(--length))); }
-.cs-total em { display: inline-block; margin-top: 8px; padding: 4px 12px; border-radius: 20px; font-style: normal; font-size: 15px; font-weight: 600; background: color-mix(in srgb, currentColor 13%, transparent); }
+.cs-wins { display: grid; grid-template-columns: 1fr 1fr; margin: 18px 0 10px; text-align: center; container-type: inline-size; }
+.cs-wins div { display: grid; gap: 2px; min-width: 0; padding: 0 6px; }
+.cs-wins div + div { border-left: 1px solid var(--line); }
+.cs-wins span { font-size: 14px; color: var(--ink2); display: flex; align-items: center; justify-content: center; gap: 7px; }
+.cs-wins span::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--line-tone); box-shadow: 0 0 10px var(--line-tone); }
+.cs-wins b { font-size: min(34px, calc(74cqw / var(--length))); font-weight: 600; letter-spacing: -.045em; line-height: 1.25; white-space: nowrap; }
+.cs-wins small { font-size: 12.5px; color: var(--ink2); }
+.cs-count { margin: 0 0 14px; text-align: center; font-size: 14px; color: var(--ink2); }
 
 .cs-tile, .pic { position: relative; display: grid; place-items: center; flex: none; }
 .cs-tile {
@@ -538,11 +542,13 @@ dialog.sheet::backdrop { background: #070C1B75; }
 .cs-best { margin: 6px 0 16px; text-align: center; font-size: 14px; color: var(--ink2); }
 .cs-best b { font-weight: 600; }
 
-.cs-pill { display: flex; align-items: center; justify-content: center; gap: 7px; margin: -6px auto 10px; padding: 7px 14px; min-height: 36px; border: 0; border-radius: 20px; background: none; font-size: 14px; font-weight: 500; color: var(--ink2); }
+.cs-pill { display: flex; align-items: center; justify-content: center; gap: 7px; margin: -10px auto 8px; padding: 7px 14px; min-height: 36px; border: 0; border-radius: 20px; background: none; font-size: 14px; font-weight: 500; color: var(--ink2); }
 .cs-gap { margin-top: 18px; }
 .cs-body > .panel { margin-top: 16px; }
 .cs-body > .panel h2 { margin-top: 0; }
 .cs .item .sum small { display: block; font-size: 13px; font-weight: 500; color: var(--ink2); letter-spacing: 0; }
+.cs .item .sum small.pos { color: var(--positive); }
+.cs .item .sum small.neg { color: var(--negative); }
 .cs .item .what b { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.3; }
 .cs .timeline { margin-top: 18px; }
 .cs-old { margin-top: 16px; }
@@ -551,13 +557,16 @@ dialog.sheet::backdrop { background: #070C1B75; }
 .inline { border: 0; background: none; padding: 0; color: var(--accent); font: inherit; font-weight: 600; }
 
 .cs-side { background: color-mix(in srgb, var(--card) 80%, transparent); }
-.cs-readout { display: grid; grid-template-columns: repeat(3, minmax(0, auto)); justify-content: space-between; gap: 2px 10px; margin-bottom: 12px; container-type: inline-size; }
-.cs-readout small { grid-column: 1 / -1; font-size: 13px; color: var(--ink2); margin-bottom: 4px; }
+.cs-plots > small { display: block; font-size: 13px; color: var(--ink2); margin-bottom: 6px; }
+.cs-readout { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 10px; container-type: inline-size; }
+.cs-chart + .cs-readout, .cs-none + .cs-readout { margin-top: 16px; }
 .cs-readout i { font-style: normal; font-size: 13px; color: var(--ink2); display: flex; align-items: center; gap: 6px; }
 .cs-readout i::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--line-tone); box-shadow: 0 0 10px var(--line-tone); }
-.cs-readout b { display: block; font-size: min(18px, 5.4cqw); font-weight: 600; letter-spacing: -.035em; white-space: nowrap; }
+.cs-readout b { display: block; font-size: min(18px, 5.6cqw); font-weight: 600; letter-spacing: -.035em; white-space: nowrap; }
+.cs-axis { display: flex; justify-content: space-between; margin: 4px 5.3% 0 0; font-size: 10.5px; color: var(--ink2); }
+.cs-axis span:only-child { margin-left: auto; }
 .cs-facts i { font-style: normal; }
-.cs-none { padding: 26px 0; text-align: center; }
+.cs-none { padding: 22px 0 6px; text-align: center; }
 .cs-chart { touch-action: pan-y; }
 .cs-chart .glowline { filter: blur(5px); }
 .cs-side .kinds { margin: 10px 0 0; }
