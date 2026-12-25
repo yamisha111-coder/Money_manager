@@ -1,9 +1,10 @@
 // Офлайн-кэш приложения. При выпуске новой версии меняется VERSION.
-const VERSION = 'v11';
+const VERSION = 'v12';
 const CACHE = 'finance-' + VERSION;
 const FILES = [
   './', './index.html', './app.js', './cs.js', './cs-items.json', './icons.js', './manifest.webmanifest',
   './icons/icon-192.png', './icons/icon-512.png', './icons/maskable-512.png',
+  './icons/add-expense-192.png', './icons/add-income-192.png',
   './fonts/onest-cyrillic-400-normal.woff2', './fonts/onest-latin-400-normal.woff2', './fonts/onest-latin-ext-400-normal.woff2',
   './fonts/onest-cyrillic-500-normal.woff2', './fonts/onest-latin-500-normal.woff2', './fonts/onest-latin-ext-500-normal.woff2',
   './fonts/onest-cyrillic-600-normal.woff2', './fonts/onest-latin-600-normal.woff2', './fonts/onest-latin-ext-600-normal.woff2',
